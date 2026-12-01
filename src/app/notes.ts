@@ -13,7 +13,7 @@ export type Block =
   | { k: 'tip'; html: string }
   | { k: 'code'; lang: string; file: string; text: string; html: string }
   | { k: 'qa'; pairs: QA[] };
-export type Section = { title: string; blocks: Block[]; isQa: boolean; group?: boolean; num?: number; tone?: number };   // num: card number; tone: accent of its group
+export type Section = { title: string; blocks: Block[]; isQa: boolean; group?: boolean; num?: number };   // num: card number on cheat sheets
 export type Sheet = { n: string; title: string; sub: string; short: string; level: string; sections: Section[]; minutes: number };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -87,8 +87,8 @@ export function parse(raw: string): Sheet[] {
   }
   finish();
   for (const sh of sheets) {
-    let n = 0, g = -1;
-    for (const x of sh.sections) { if (x.group) g++; else x.num = ++n; x.tone = Math.max(g, 0) % 8; }
+    let n = 0;
+    for (const x of sh.sections) if (!x.group) x.num = ++n;
   }
   return sheets;
 }

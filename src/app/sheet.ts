@@ -1,7 +1,8 @@
-import { Directive, ElementRef, Component, DestroyRef, afterNextRender, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { Directive, ElementRef, Component, DestroyRef, afterNextRender, afterRenderEffect, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { Sheet, store } from './notes';
 
 export type PageLink = { href: string; label: string; hint: string };
+export type SheetGroup = { level: string; items: { href: string; label: string; done: boolean; current: boolean }[] };
 
 // A code block that scrolls sideways must be reachable by keyboard (WCAG 2.1.1). Only blocks that actually
 // overflow become a tab stop, so a cheat sheet with 80 short snippets does not add 80 stops.
@@ -54,6 +55,25 @@ export class ScrollRegion {
         </div>
       </div>
 
+      @if (topicSheets().length) {
+        <!-- every sheet of this topic, one tap away: replaces the old expanding list in the sidebar.
+             Wraps on wide screens, scrolls sideways on phones. A dot marks revised sheets. -->
+        <nav class="topic-sheets" [attr.aria-label]="'Sheets in ' + topicName()">
+          <ol>
+            @for (g of topicSheets(); track g.level) {
+              @for (it of g.items; track it.href; let first = $first) {
+                <li>
+                  @if (first && g.level) { <span class="ts-level">{{ g.level }}</span> }
+                  <a [href]="it.href" [class.current]="it.current" [class.done]="it.done" [attr.aria-current]="it.current ? 'page' : null">
+                    {{ it.label }}@if (it.done) { <span class="sr-only"> (revised)</span> }
+                  </a>
+                </li>
+              }
+            }
+          </ol>
+        </nav>
+      }
+
       <header class="doc-head">
         <h1>{{ sheet().title }}</h1>
         @if (sheet().sub) { <p class="lede">{{ sheet().sub }}</p> }
@@ -67,9 +87,9 @@ export class ScrollRegion {
       <div [class.cards]="poster()">
       @for (sec of sheet().sections; track $index; let i = $index) {
         @if (sec.group) {
-          <h2 class="sec grp" [id]="'sec-' + i" [attr.data-tone]="sec.tone">{{ sec.title }}</h2>
+          <h2 class="sec grp" [id]="'sec-' + i">{{ sec.title }}</h2>
         } @else {
-        <section class="sec" [class.hide-body]="poster() && selfTest() && !revealed().has(i)" [id]="'sec-' + i" [attr.data-tone]="sec.tone" [attr.aria-labelledby]="'h-' + i" tabindex="-1">
+        <section class="sec" [class.hide-body]="poster() && selfTest() && !revealed().has(i)" [id]="'sec-' + i" [attr.aria-labelledby]="'h-' + i" tabindex="-1">
           <div class="sec-head">
             <h2 [id]="'h-' + i">@if (poster()) { <span class="num">{{ sec.num }}</span> }{{ sec.title }}</h2>
             @if (sec.isQa) {
@@ -181,6 +201,7 @@ export class SheetView {
   readonly done = input(false);
   readonly poster = input(false);                    // cheat sheets: sections become a grid of cards
   readonly cheat = input<string>();
+  readonly topicSheets = input<SheetGroup[]>([]);   // the open topic's sheets, by level
   readonly rating = input<{ lvl: number; date: string } | null>(null);
   readonly toggleDone = output<void>();
   readonly rate = output<number>();
@@ -213,6 +234,12 @@ export class SheetView {
         else window.scrollTo({ top: 0 });
         this.spy();
       });
+    });
+    // Phones: the sheet row scrolls sideways. After it renders, centre the open sheet in it (horizontally only).
+    afterRenderEffect(() => {
+      this.topicSheets();
+      const row = document.querySelector<HTMLElement>('.topic-sheets ol'), cur = row?.querySelector<HTMLElement>('a.current');
+      if (row && cur && row.scrollWidth > row.clientWidth) row.scrollLeft = cur.offsetLeft - (row.clientWidth - cur.offsetWidth) / 2;
     });
   }
 

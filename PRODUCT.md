@@ -28,9 +28,9 @@ Not a course and not a question bank. A fixed study order per topic (Interview B
 
 ## Capabilities and Constraints
 
-- Angular 22, standalone components and signals, one global stylesheet (`src/styles.css`), no UI framework. Fonts self-hosted via Fontsource. anime.js is the one motion library.
-- Every topic is always listed; cheat sheets are reached from their topic.
-- Features that must keep working: search over sheets, sections and questions; Quick revise; Quiz mode; Must-know only; Self-test; Mark complete; Shaky/OK/Solid ratings with due-for-revision list; random question; Interview Basics progress and "Up next"; resizable sidebar on desktop and drawer on phones; light and dark theme; print styles; skip link and live announcements.
+- Angular 22, standalone components and signals, one global stylesheet (`src/styles.css`), no UI framework. Fonts self-hosted via Fontsource. Motion is CSS only.
+- The sidebar is one flat list with no expanding menus: cheat sheets first (by area), then topics. A topic's own sheets are listed as a row of links on the topic page.
+- Features that must keep working: search over sheets, sections and questions; Quick revise; Quiz mode; Must-know only; Self-test; Mark complete; Shaky/OK/Solid ratings with due-for-revision list; random question; per-topic "sheets revised" counts in the sidebar; resizable sidebar on desktop and drawer on phones; light and dark theme; print styles; skip link and live announcements.
 
 ## Brand Commitments
 

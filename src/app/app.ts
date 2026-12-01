@@ -1,9 +1,8 @@
 import { Component, ElementRef, afterNextRender, computed, effect, signal, untracked, viewChild } from '@angular/core';
 import { Sheet, loadTopic, store } from './notes';
-import { CHEATS, GROUPS, READY, Topic } from './topics';
-import { PageLink, SheetView } from './sheet';
+import { CHEAT_GROUPS, CHEATS, GROUPS, READY, Topic } from './topics';
+import { PageLink, SheetGroup, SheetView } from './sheet';
 import { ThemeToggle } from './theme-toggle';
-import { CountUp } from './count-up';
 
 type Route = { topic: string; sheet: string; section?: number };
 type Hit = { kind: 'Sheet' | 'Section' | 'Question'; title: string; where: string; href: string; hay: string };
@@ -39,7 +38,7 @@ function byLevel(list: Sheet[]) {
 
 @Component({
   selector: 'app-root',
-  imports: [SheetView, ThemeToggle, CountUp],
+  imports: [SheetView, ThemeToggle],
   host: { '(window:hashchange)': 'onHash()', '(window:keydown)': 'onKey($event)' },
   template: `
     <a class="skip" href="#main" (click)="skipToMain($event)">Skip to content</a>
@@ -89,78 +88,58 @@ function byLevel(list: Sheet[]) {
     </header>
 
     <div class="layout">
-      <nav id="sidebar" #sidebar popover aria-label="Topics" (toggle)="onDrawerToggle($event)">
-        <button type="button" class="drawer-close" popovertarget="sidebar" popovertargetaction="hide">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-          Close topic list
-        </button>
-        <!-- Progress through every topic's Interview Basics sheet, and the next one to revise. -->
-        <div class="basics">
-          @if (basics(); as b) {
-            <p class="basics-progress"><span class="basics-count"><span [countUp]="b.done"></span> of {{ b.total }}</span> Interview Basics revised</p>
-            <!-- one cell per topic's Basics sheet, filled with the highlighter once revised -->
-            <ol class="strip" aria-hidden="true">
-              @for (c of b.cells; track c.id; let i = $index) { <li [class.on]="c.done" [style.--n]="i" [title]="c.name"></li> }
-            </ol>
-            @if (b.next; as n) {
-              <a class="basics-next" [href]="'#/' + n.id + '/b'">
-                <span class="basics-next-hint">Up next</span>
-                <span class="basics-next-name">{{ n.name }}<span class="sr-only">, Interview Basics</span></span>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-              </a>
-            } @else {
-              <p class="basics-done">Every Basics sheet is revised. Rate the shaky ones and they come back when due.</p>
-            }
-          } @else {
-            <!-- holds the space while the topics load, so the topic list does not jump -->
-            <div class="basics-skeleton" aria-hidden="true"><span></span><span></span></div>
-          }
+      <!-- One flat list, no expanding menus: every row opens its page in one tap. Cheat sheets first, then topics.
+           A topic's own sheets are listed on the topic page itself (see SheetView "Sheets in this topic"). -->
+      <nav id="sidebar" #sidebar popover aria-label="Menu" (toggle)="onDrawerToggle($event)" (click)="onNavClick($event)">
+        <!-- phone drawer: a header that stays put while the list scrolls, so there is always a way out -->
+        <div class="drawer-head">
+          <span class="drawer-title">Menu</span>
+          <button type="button" class="drawer-close" popovertarget="sidebar" popovertargetaction="hide" aria-label="Close menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
         </div>
+
+        <h2 class="nav-section">Cheat sheets</h2>
+        @for (g of cheatGroups; track g.name) {
+          <p class="label">{{ g.name }}</p>
+          <ul class="nav-list">
+            @for (t of g.topics; track t.id) {
+              @let here = route().topic === t.id;
+              <li>
+                <a class="nav-item" [href]="'#/' + t.id + '/01'" [class.active]="here" [attr.aria-current]="here ? 'page' : null">
+                  <span class="nav-name">{{ t.name }}</span>
+                  @if (isDone(t.id, '01')) { <svg class="tick" viewBox="0 0 24 24" role="img" aria-label="revised"><path d="M20 6 9 17l-5-5"/></svg> }
+                </a>
+              </li>
+            }
+          </ul>
+        }
+
+        <h2 class="nav-section">Topics</h2>
         @if (due().length) {
           <p class="label">Due for revision ({{ due().length }})</p>
-          <ul class="sheets due">
-            @for (d of due(); track d.href) { <li><a [href]="d.href" [class.shaky]="d.lvl === 1">{{ d.label }}</a></li> }
+          <ul class="nav-list due">
+            @for (d of due(); track d.href) {
+              <li><a class="nav-item" [href]="d.href" [class.shaky]="d.lvl === 1"><span class="nav-name">{{ d.label }}</span></a></li>
+            }
           </ul>
         }
         @for (g of groups; track g.name) {
           <p class="label">{{ g.name }}</p>
-          <ul class="topics">
+          <ul class="nav-list">
             @for (t of g.topics; track t.id) {
+              @let here = route().topic === t.id;
               <li>
-                @if (t.poster) {
-                  @let here = route().topic === t.id;
-                  <a class="topic direct" [href]="'#/' + t.id + '/01'" [class.active]="here" [attr.aria-current]="here ? 'page' : null">
-                    <span class="topic-name">{{ t.name }}</span>
+                <a class="nav-item" [href]="startOf(t)" [class.active]="here" [attr.aria-current]="here ? 'page' : null">
+                  <span class="nav-name">{{ t.name }}</span>
+                  @if (t.poster) {
                     @if (isDone(t.id, '01')) { <svg class="tick" viewBox="0 0 24 24" role="img" aria-label="revised"><path d="M20 6 9 17l-5-5"/></svg> }
-                  </a>
-                } @else {
-                  <button type="button" class="topic" [attr.aria-expanded]="expanded().has(t.id)" (click)="toggle(t.id)">
-                    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-                    <span class="topic-name">{{ t.name }}</span>
-                  </button>
-                  @if (expanded().has(t.id) && levels()[t.id]; as lv) {
-                    @for (l of lv; track l.level; let first = $first) {
-                      @if (l.level) { <p class="level">{{ l.level }}</p> }
-                      <ul class="sheets">
-                        @for (s of l.sheets; track s.n) {
-                          @let current = route().topic === t.id && sheet()?.n === s.n;
-                          <li>
-                            @let revised = isDone(t.id, s.n);
-                            <a [href]="'#/' + t.id + '/' + s.n" [class.active]="current" [class.done]="revised" [attr.aria-current]="current ? 'page' : null">
-                              <span>{{ s.short }}</span>
-                              @if (revised) { <span class="sr-only">(revised)</span> }
-                            </a>
-                          </li>
-                        }
-                      </ul>
-                      @if (first && cheats[t.id]; as c) {
-                        <ul class="sheets cheat-link"><li><a [href]="'#/' + c + '/01'" [class.done]="isDone(c, '01')">
-                          <span>Cheat sheet · one page</span>
-                        </a></li></ul>
-                      }
-                    }
+                  } @else if (progress()[t.id]; as p) {
+                    <!-- sheets revised in this topic; a tick once all are -->
+                    @if (p.done === p.total) { <svg class="tick" viewBox="0 0 24 24" role="img" aria-label="all sheets revised"><path d="M20 6 9 17l-5-5"/></svg> }
+                    @else if (p.done) { <span class="nav-count" [attr.aria-label]="p.done + ' of ' + p.total + ' sheets revised'">{{ p.done }}/{{ p.total }}</span> }
                   }
-                }
+                </a>
               </li>
             }
           </ul>
@@ -180,7 +159,7 @@ function byLevel(list: Sheet[]) {
       <main class="main" id="main" tabindex="-1">
         @if (sheet(); as s) {
           <app-sheet [topicName]="topicName()" [base]="'#/' + route().topic + '/' + s.n" [sheet]="s"
-                     [section]="route().section" [prev]="prev()" [next]="next()"
+                     [section]="route().section" [prev]="prev()" [next]="next()" [topicSheets]="topicSheets()"
                      [done]="isDone(route().topic, s.n)" (toggleDone)="toggleDone()"
                      [cheat]="cheat()" [rating]="rating(route().topic, s.n)" (rate)="rate($event)" [poster]="poster()" />
         } @else if (error()) {
@@ -199,31 +178,16 @@ function byLevel(list: Sheet[]) {
   `,
 })
 export class App {
-  // Every topic, in GROUPS order; the one-page cheat sheets are listed together in their own group.
+  // The sidebar lists the cheat sheets first (by area), then the topics. Study order for "next topic" is READY.
+  protected readonly cheatGroups = CHEAT_GROUPS;
   protected readonly groups = GROUPS;
-  private readonly visible = computed(() => this.groups.flatMap(g => g.topics));
-  protected readonly cheats = CHEATS;
-  private readonly failed = signal(new Set<string>());
-  // Progress through every topic's Interview Basics sheet (id "b"), and the first one not yet revised.
-  // Hidden until every topic has loaded, so the count never jumps.
-  protected readonly basics = computed(() => {
-    const failed = this.failed();
-    const topics = this.visible().filter(t => !t.poster && !failed.has(t.id));   // a topic that failed to load is left out, not waited on
-    const loaded = this.sheets();
-    if (!topics.length || topics.some(t => !loaded[t.id])) return null;
-    const withBasics = topics.filter(t => loaded[t.id]!.some(s => s.n === 'b'));
-    if (!withBasics.length) return null;
-    const cells = withBasics.map(t => ({ id: t.id, name: t.name, done: this.isDone(t.id, 'b') }));
-    const open = withBasics.filter((_, i) => !cells[i].done);
-    return { done: withBasics.length - open.length, total: withBasics.length, next: open[0], cells };
-  });
+  protected readonly startOf = start;
   protected readonly home = HOME;
   protected readonly shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
   protected readonly route = signal(initialRoute());
   protected readonly sheets = signal<Partial<Record<string, Sheet[]>>>({});
   protected readonly error = signal('');
-  protected readonly expanded = signal(new Set([this.route().topic]));
   private readonly progressTick = signal(0);
   protected readonly announcement = signal('');   // polite live region: "<sheet title>, <topic>" after each navigation
   private announcedKey = '';
@@ -232,6 +196,19 @@ export class App {
     const out: Partial<Record<string, ReturnType<typeof byLevel>>> = {};
     for (const [id, list] of Object.entries(this.sheets())) out[id] = byLevel(list!);
     return out;
+  });
+  // Sheets revised per topic, shown in the sidebar as "3/16" (topics with detailed sheets only).
+  protected readonly progress = computed(() => {
+    const out: Partial<Record<string, { done: number; total: number }>> = {};
+    for (const [id, list] of Object.entries(this.sheets())) out[id] = { done: list!.filter(s => this.isDone(id, s.n)).length, total: list!.length };
+    return out;
+  });
+  // The open topic's sheets, by level, for the "Sheets in this topic" row on the page.
+  protected readonly topicSheets = computed<SheetGroup[]>(() => {
+    const t = this.route().topic, lv = this.levels()[t];
+    if (this.poster() || !lv) return [];
+    const cur = this.sheet()?.n;
+    return lv.map(l => ({ level: l.level, items: l.sheets.map(s => ({ href: `#/${t}/${s.n}`, label: s.short, done: this.isDone(t, s.n), current: s.n === cur })) }));
   });
   protected readonly topicName = computed(() => label(READY.find(t => t.id === this.route().topic)!));
   protected readonly cheat = computed(() => { const c = CHEATS[this.route().topic]; return c ? `#/${c}/01` : undefined; });
@@ -253,7 +230,7 @@ export class App {
     if (!p) return undefined;
     const s = p.list[p.i + 1];
     if (s) return { href: `#/${this.route().topic}/${s.n}`, label: s.short, hint: 'Next' };
-    const t = this.visible().find((_, i, a) => a[i - 1]?.id === this.route().topic);
+    const t = READY.find((_, i, a) => a[i - 1]?.id === this.route().topic);
     return t && { href: start(t), label: t.name, hint: 'Next topic' };
   });
 
@@ -326,13 +303,10 @@ export class App {
     });
     effect(() => {
       const r = this.route();
-      untracked(() => {
-        this.ensure(r.topic);
-        this.expanded.set(new Set([r.topic]));   // one topic open at a time keeps the sidebar short
-      });
+      untracked(() => this.ensure(r.topic));
       store.set('last', `${r.topic}/${r.sheet}`);
     });
-    // Only when the sheet changes: tracking expanded() too made opening any topic jump the sidebar back to the current sheet.
+    // Keep the open page visible in the sidebar whenever the sheet changes.
     effect(() => { this.sheet(); untracked(() => this.revealActive()); });
     effect(() => {
       const s = this.sheet();
@@ -356,9 +330,7 @@ export class App {
     try {
       const list = await loadTopic(id);
       this.sheets.update(s => ({ ...s, [id]: list }));
-      if (this.failed().has(id)) this.failed.update(f => { const n = new Set(f); n.delete(id); return n; });
     } catch (e) {
-      this.failed.update(f => new Set(f).add(id));
       if (id === this.route().topic) this.error.set(`The notes file could not be fetched (${(e as Error).message}). Check that the app is running, then try again.`);
     }
   }
@@ -421,9 +393,10 @@ export class App {
     this.sidebarW.set(this.clampW(next));
   }
 
-  protected toggle(id: string) {
-    this.ensure(id);
-    this.expanded.update(s => s.has(id) ? new Set<string>() : new Set([id]));   // accordion: opening one closes the rest
+  // Phone drawer: close on any link tap, including the page you are already on (no hashchange fires then).
+  protected onNavClick(e: MouseEvent) {
+    const nav = this.sidebar().nativeElement;
+    if ((e.target as Element).closest('a') && nav.matches(':popover-open')) nav.hidePopover();
   }
 
   protected isDone(topic: string, n: string) { this.progressTick(); return store.get(doneKey(topic, n)) === '1'; }

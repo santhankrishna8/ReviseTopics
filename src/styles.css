@@ -3,8 +3,7 @@
 @import '@fontsource/jetbrains-mono/500.css';
 
 /* ReviseNotes: "ink and highlighter". Near-neutral ink, one grotesk, and one accent: a yellow highlighter
-   that marks keywords and everything you have revised. Sheets are nodes on a branch line that fill yellow
-   as you revise. Header / sidebar / sheet / "On this page". */
+   that marks keywords and everything you have revised. Header / sidebar / sheet / "On this page". */
 :root {
   --font-sans: 'Schibsted Grotesk Variable', 'Schibsted Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-display: var(--font-sans);   /* one grotesk; headings get weight and tight tracking, not a serif */
@@ -94,7 +93,6 @@ a { color: inherit; }
 }
 .skip:focus-visible { translate: 0 0; outline-color: var(--ink); }
 .main:focus, .sec:focus:not(:focus-visible) { outline: none; }
-.drawer-close { display: none; }
 
 /* ---------- Header ---------- */
 .top {
@@ -104,7 +102,7 @@ a { color: inherit; }
 }
 .logo { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; margin-right: auto; border-radius: 8px; }
 .logo-mark { width: 28px; height: 28px; }
-.logo-text { font-weight: 750; font-size: 1.2rem; letter-spacing: -0.025em; color: var(--ink); }
+.logo-text { font-weight: 780; font-size: 1.2rem; letter-spacing: -0.035em; color: var(--ink); }
 .icon-btn {
   flex: none; display: none; place-items: center; width: 40px; height: 40px; border-radius: 999px;
   border: 0; background: var(--rail); color: var(--ink); cursor: pointer;
@@ -178,74 +176,37 @@ a { color: inherit; }
 .resizer:hover::after, .resizer:focus-visible::after, .resizing .resizer::after { background: var(--accent); }
 body.resizing { cursor: col-resize; user-select: none; }
 
-/* ---------- Sidebar: topics, then each topic's sheets as nodes on a branch ---------- */
+/* ---------- Sidebar: one flat list, cheat sheets then topics ---------- */
 #sidebar {
   display: block; position: sticky; top: var(--header-h); height: calc(100dvh - var(--header-h));
   margin: 0; padding: 8px 12px 64px; width: auto; max-height: none; overflow-y: auto; overscroll-behavior: contain;
-  overflow-anchor: none;   /* keep the clicked topic still when its list opens; anchoring pinned a row below it instead */
+  overflow-anchor: none;   /* the list scroll is set by code (revealActive), not by scroll anchoring */
   background: var(--rail); color: var(--ink); border: 0;
   scrollbar-width: thin; scrollbar-color: var(--line-2) transparent;
 }
 .label { margin: 22px 0 6px; padding: 0 12px; font-size: .8rem; font-weight: 650; color: var(--muted); }
-/* Basics: a progress line and the next Interview Basics sheet to revise. */
-.basics { padding: 14px 12px 16px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
-.basics-progress { margin: 0; color: var(--ink-2); font-size: .86rem; line-height: 1.4; }
-.basics-count { padding: 0 2px; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; background: linear-gradient(transparent 55%, var(--hl) 55%); }
-.basics-next {
-  display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; margin: 10px 0 0; padding: 10px 12px;
-  border-radius: 10px; background: var(--bg); color: var(--ink); text-decoration: none; box-shadow: 0 1px 2px oklch(0 0 0 / .08);
-  transition: background-color .15s var(--ease-out);
+/* One flat list: every row is a link. Two sections (Cheat sheets, Topics), each split by small area labels. */
+.nav-section {
+  margin: 20px 0 0; padding: 18px 12px 0; border-top: 1px solid var(--line-2);
+  font: 750 .8rem/1.2 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink);
 }
-.basics-next:hover { background: var(--hover); }
-.basics-next-hint { grid-column: 1; color: var(--muted); font-size: .76rem; font-weight: 600; }
-.basics-next-name { grid-column: 1; font-size: .93rem; font-weight: 650; line-height: 1.3; }
-.basics-next svg { grid-column: 2; grid-row: 1 / span 2; color: var(--accent-ink); transition: translate .2s var(--ease-out); }
-.basics-next:hover svg { translate: 2px 0; }
-/* one cell per topic: fills with the highlighter, staggered left to right on first show */
-.strip { display: flex; gap: 3px; margin: 10px 0 0; padding: 0; list-style: none; }
-.strip li { flex: 1; height: 6px; border-radius: 2px; background: var(--line-2); }
-.strip li.on { background: var(--done); transform-origin: left; animation: cell .5s var(--ease-expo) both; animation-delay: calc(var(--n) * 25ms); }
-@keyframes cell { from { scale: 0 1; } }
-.basics-skeleton { display: grid; gap: 10px; }
-.basics-skeleton span { height: 20px; width: 75%; border-radius: 6px; background: linear-gradient(90deg, var(--rail), var(--hover), var(--rail)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
-.basics-skeleton span + span { height: 58px; width: 100%; border-radius: 10px; }
-.basics-done { margin: 8px 0 0; color: var(--muted); font-size: .84rem; line-height: 1.45; }
-.cheat-link a { font-style: italic; }
-.topics, .sheets { list-style: none; margin: 0; padding: 0; }
-.topic {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 12px 6px 8px; border-radius: 10px;
-  border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer;
-  font: 500 .97rem/1.35 var(--font-sans); transition: background-color .15s var(--ease-out);
-}
-button.topic:hover, a.topic.direct:hover { background: var(--hover); }
-.topic-name { flex: 1; min-width: 0; }
-.chev { width: 15px; height: 15px; color: var(--muted); transition: rotate .25s var(--ease-expo); }
-.topic[aria-expanded="true"] { font-weight: 650; }
-.topic[aria-expanded="true"] .chev { rotate: 90deg; color: var(--ink); }
-a.topic.direct { padding-left: 31px; text-decoration: none; }
-a.topic.direct.active { background: var(--bg); font-weight: 650; box-shadow: 0 1px 2px oklch(0 0 0 / .06); }
-
-.level { margin: 10px 0 4px; padding-left: 32px; font-size: .76rem; font-weight: 600; color: var(--muted); }
-.sheets { position: relative; margin: 0 0 4px 16px; }
-.sheets::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 1px; background: var(--line-2); }
-.sheets a {
-  position: relative; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 12px 5px 16px; margin-left: 8px; border-radius: 9px;
-  color: var(--ink-2); text-decoration: none; font-size: .93rem; line-height: 1.35;
+#sidebar > .nav-section:first-of-type { margin-top: 6px; padding-top: 10px; border-top: 0; }
+.nav-section + .label { margin-top: 14px; }
+.nav-list { list-style: none; margin: 0; padding: 0; }
+.nav-item {
+  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 12px; border-radius: 9px;
+  color: var(--ink-2); text-decoration: none; font: 450 .93rem/1.35 var(--font-sans);
   transition: background-color .15s var(--ease-out), color .15s var(--ease-out);
 }
-.sheets a > span { flex: 1; min-width: 0; }
-/* the node on the branch: hollow = to do, filled = revised, ringed = you are here */
-.sheets a::before {
-  content: ''; position: absolute; left: -12px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%;
-  background: var(--rail); box-shadow: inset 0 0 0 1.5px var(--line-2);
-  transition: background-color .3s var(--ease-out), box-shadow .3s var(--ease-out), scale .3s var(--ease-expo);
-}
-.sheets a.done::before { background: var(--done); box-shadow: inset 0 0 0 1.5px var(--done); }
-.sheets a:hover { background: var(--hover); color: var(--ink); }
-.sheets a.active { background: var(--bg); color: var(--ink); font-weight: 650; box-shadow: 0 1px 2px oklch(0 0 0 / .06); }
-.sheets a.active::before { scale: 1.25; background: var(--bg); box-shadow: inset 0 0 0 2.5px var(--accent); }
-.sheets a.active.done::before { background: var(--done); box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+.nav-item:hover { background: var(--hover); color: var(--ink); }
+.nav-item.active { background: var(--accent-tint); color: var(--accent-ink); font-weight: 650; }
+.nav-name { flex: 1; min-width: 0; }
+.nav-count { flex: none; color: var(--muted); font-size: .78rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.due .nav-item.shaky { color: var(--accent-ink); font-weight: 600; }
 .tick { width: 15px; height: 15px; color: var(--done-ink); stroke-width: 2.5; }
+
+/* Phone drawer header: hidden on desktop, where the sidebar is always visible */
+.drawer-head { display: none; }
 
 /* ---------- Main ---------- */
 .main { min-width: 0; }
@@ -287,6 +248,21 @@ a.topic.direct.active { background: var(--bg); font-weight: 650; box-shadow: 0 1
 .btn-lg { min-height: 48px; padding: 0 26px; font-size: 1rem; }
 
 .doc-head { margin: 56px 0 8px; }
+/* Sheets in this topic: one row of links under the toolbar; wraps here, scrolls sideways on phones */
+.topic-sheets { margin: 28px 0 0; }
+.topic-sheets + .doc-head { margin-top: 40px; }
+.topic-sheets ol { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.topic-sheets li { display: flex; align-items: center; gap: 6px; }
+.ts-level { margin: 0 2px 0 10px; color: var(--muted); font-size: .76rem; font-weight: 650; white-space: nowrap; }
+.topic-sheets li:first-child .ts-level { margin-left: 0; }
+.topic-sheets a {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 13px; border-radius: 999px;
+  background: var(--rail); color: var(--ink-2); font-size: .88rem; font-weight: 550; text-decoration: none; white-space: nowrap;
+  transition: background-color .15s var(--ease-out), color .15s var(--ease-out);
+}
+.topic-sheets a:hover { background: var(--hover); color: var(--ink); }
+.topic-sheets a.done::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--done); }
+.topic-sheets a.current { background: var(--accent); color: var(--on-accent); font-weight: 650; }
 .doc h1 {
   margin: 0; max-width: 18em; font: 750 clamp(2.2rem, 1.5rem + 2.3vw, 3.4rem)/1.04 var(--font-display);
   letter-spacing: -0.035em; text-wrap: balance; color: var(--ink);
@@ -403,10 +379,9 @@ code, pre, .doc :not(pre) > code, .code pre { font-variant-ligatures: none; font
 .poster .doc-head { margin-top: 28px; }
 .poster .doc h1 { font-size: clamp(2rem, 1.4rem + 1.8vw, 2.9rem); }
 .poster .lede { font-size: 1.1rem; margin-top: 12px; }
-.cards > section.sec { box-shadow: 0 0 0 1px var(--line); transition: box-shadow .2s var(--ease-out); }
 .cards > section.sec:hover { box-shadow: 0 0 0 1px var(--line-2); }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 14px; margin-top: 8px; }   /* row order: 1 | 2, 3 | 4 ... */
-.cards { --c: var(--accent-ink); }   /* one accent; hierarchy comes from type and space, not a rainbow */
+/* row order: 1 | 2, 3 | 4 ...; one accent (--c): hierarchy comes from type and space, not a rainbow */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 14px; margin-top: 8px; --c: var(--accent-ink); }
 
 .cards > .grp {
   grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; margin: 40px 0 4px;
@@ -415,7 +390,10 @@ code, pre, .doc :not(pre) > code, .code pre { font-variant-ligatures: none; font
 .cards > .grp:first-child { margin-top: 24px; }
 .cards > .grp::before { content: ""; flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
 
-.cards > section.sec { position: relative; margin: 0; min-width: 0; padding: 20px 20px 12px; border-radius: 16px; background: var(--rail); }
+.cards > section.sec {
+  position: relative; margin: 0; min-width: 0; padding: 20px 20px 12px; border-radius: 16px; background: var(--rail);
+  box-shadow: 0 0 0 1px var(--line); transition: box-shadow .2s var(--ease-out);
+}
 .cards .sec-head { margin-bottom: 12px; }
 .cards .sec h2 { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; line-height: 1.3; letter-spacing: -0.015em; }
 .cards .num {
@@ -486,6 +464,7 @@ code, pre, .doc :not(pre) > code, .code pre { font-variant-ligatures: none; font
     box-shadow: 12px 0 32px -16px oklch(0.2 0.01 260 / .35);
     translate: -100% 0; transition: translate .35s var(--ease-expo), display .35s allow-discrete, overlay .35s allow-discrete;
   }
+  #sidebar { padding-top: 0; padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   #sidebar:not(:popover-open) { display: none; }
   #sidebar:popover-open { translate: 0 0; }
   @starting-style { #sidebar:popover-open { translate: -100% 0; } }
@@ -512,6 +491,11 @@ code, pre, .doc :not(pre) > code, .code pre { font-variant-ligatures: none; font
   .foot-nav { grid-template-columns: 1fr; }
   .foot-link.next { text-align: left; }
   .poster .doc { padding: 20px 14px 56px; }
+  .topic-sheets { margin-top: 20px; }
+  .topic-sheets ol { flex-wrap: nowrap; overflow-x: auto; margin: 0 -20px; padding: 2px 20px 8px; scrollbar-width: none; }
+  .topic-sheets ol::-webkit-scrollbar { display: none; }
+  .topic-sheets li { flex: none; }
+  .topic-sheets + .doc-head { margin-top: 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::details-content { transition: none !important; animation: none !important; }
@@ -542,7 +526,7 @@ code, pre, .doc :not(pre) > code, .code pre { font-variant-ligatures: none; font
 .data-actions { display: flex; gap: 8px; padding: 0 12px 24px; }
 .due a.shaky { color: var(--accent-ink); font-weight: 600; }
 @media print {
-  .top, #sidebar, .resizer, .toc, .doc-bar, .doc-foot, .copy, .quiz { display: none !important; }
+  .top, #sidebar, .resizer, .toc, .doc-bar, .doc-foot, .copy, .quiz, .topic-sheets { display: none !important; }
   .layout { display: block !important; }
   .main, .doc { padding: 0 !important; max-width: none !important; }
   .sec, .qa, .code { break-inside: avoid; }
@@ -552,12 +536,10 @@ code, pre, .doc :not(pre) > code, .code pre { font-variant-ligatures: none; font
 .star { color: var(--accent); font-size: .85rem; margin-right: -4px; }
 .must-only .qa:not(.must) { display: none; }
 
-.cards .sec h2 { font-family: var(--font-sans); letter-spacing: -0.015em; }
-.logo-text { font-family: var(--font-display); font-weight: 780; letter-spacing: -0.035em; }
 
 /* touch: 44px targets */
 @media (pointer: coarse), (max-width: 920px) {
-  .sheets a, .topic, .toc a { min-height: 44px; }
+  .nav-item, .toc a, .topic-sheets a { min-height: 44px; }
   .btn, .quiz, .copy, .theme-toggle, .seg-btn { min-height: 44px; }
   .qa-tools .quiz { min-height: 40px; }   /* + the group's 3px padding = 46px target */
   .theme-toggle { width: 64px; }
@@ -569,29 +551,34 @@ code, pre, .doc :not(pre) > code, .code pre { font-variant-ligatures: none; font
   .doc-bar .btn, .rate .btn { min-height: 44px; }
 }
 
-/* phone drawer: a visible way out (Esc and the backdrop also close it) */
+/* phone drawer: a header that stays visible while the list scrolls, and the page behind does not scroll */
 @media (max-width: 920px) {
+  .drawer-head {
+    position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
+    margin: 0 -12px 4px; padding: 8px 8px 8px 24px; background: var(--rail); border-bottom: 1px solid var(--line-2);
+  }
+  .drawer-title { font: 750 1.05rem/1 var(--font-sans); letter-spacing: -0.01em; color: var(--ink); }
   .drawer-close {
-    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0 0 4px; padding: 0 12px;
-    border: 0; border-radius: 10px; background: none; color: var(--ink); font: 600 .97rem var(--font-sans); cursor: pointer;
+    display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 999px;
+    background: none; color: var(--ink); cursor: pointer;
   }
   .drawer-close:hover { background: var(--hover); }
+  .drawer-close svg { width: 20px; height: 20px; }
+  html:has(#sidebar:popover-open) { overflow: hidden; }
 }
 
 /* Windows High Contrast / forced colours: shadows and background images are dropped, so draw the states with borders */
 @media (forced-colors: active) {
   .theme-toggle, .quiz .switch, .tt-thumb { border: 1px solid ButtonText; }
   .quiz[aria-pressed="true"] .switch, .btn[aria-pressed="true"], .btn.is-done { outline: 2px solid Highlight; outline-offset: -2px; }
-  .sheets a::before, .toc a::before { border: 1.5px solid CanvasText; }
-  .sheets a.done::before, .toc a.active::before { background: Highlight; border-color: Highlight; }
-  .sheets a.active, a.topic.direct.active { outline: 2px solid Highlight; }
+  .toc a::before { border: 1.5px solid CanvasText; }
+  .toc a.active::before { background: Highlight; border-color: Highlight; }
+  .nav-item.active, .topic-sheets a.current { outline: 2px solid Highlight; }
   mark { background: Mark; color: MarkText; }
   .results li[aria-selected="true"] { outline: 2px solid Highlight; }
   .seg-btn[aria-pressed="true"], .qa-tools .quiz[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .strip li { border: 1px solid CanvasText; }
-  .strip li.on { background: Highlight; }
 }
-:where(.btn, .topic, .sheets a, .foot-link, .qa summary):active { opacity: .85; }
+:where(.btn, .nav-item, .topic-sheets a, .foot-link, .qa summary):active { opacity: .85; }
 
 /* Self-test on cheat sheets: a card shows only its title until "Show answer" is pressed */
 .cards > section.sec.hide-body > :not(.sec-head):not(.reveal) { display: none; }
