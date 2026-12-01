@@ -1,0 +1,202 @@
+# 01 | Docker Cheat Sheet | Containers, images and layers, Dockerfiles, networking, volumes, Compose and production hardening: the rules teams follow and the answers interviewers want. Draws on Yoshik's "Docker in five pages" (uptime.engineer). | Docker on one page
+
+### Containers
+
+## Container vs Virtual Machine
+> A **container** is an isolated **process** that shares the host's Linux kernel; a **VM** boots a whole guest OS on a hypervisor. So containers start in milliseconds and cost megabytes, VMs take seconds to minutes and gigabytes.
+```text
+Container   app + libraries, shared kernel     fast, small, weaker isolation
+VM          app + full guest OS + kernel       slow, heavy, strong isolation
+```
+- Isolation comes from kernel **namespaces** (own PIDs, filesystem, network, hostname) and limits from **cgroups** (CPU, memory, I/O caps).
+- On Mac and Windows, Docker Desktop runs a small Linux VM to provide that kernel.
+! A container is a process with blinkers on, not a mini computer.
+
+## Image vs Container
+> An **image** is an immutable, read-only stack of filesystem **layers** (the recipe's result); a **container** is a running instance of an image with one thin **writable layer** on top.
+- Many containers can run from one image. Delete a container and everything written inside it is gone.
+- Images live in a **registry** (Docker Hub, ECR, GHCR) and are addressed by tag (`app:1.4`) or immutable digest (`app@sha256:...`).
+! Image = class, container = object.
+
+## Essential Commands
+```bash
+docker build -t shop-api:1.4 .
+docker run -d --name api -p 127.0.0.1:8080:8080 --env-file .env shop-api:1.4
+docker ps -a                    # running and stopped containers
+docker logs -f api              # follow stdout / stderr
+docker exec -it api sh          # shell inside a running container
+docker inspect api              # full config, IP, mounts, exit code
+docker stop api && docker rm api
+docker images && docker rmi shop-api:1.3
+docker system df                # disk used by images, cache, volumes
+```
+! build, run, ps, logs, exec, inspect.
+
+### Images & Dockerfiles
+
+## Layers & Build Cache
+> Each `RUN`, `COPY` and `ADD` instruction creates a cached layer. When a layer changes, Docker rebuilds it **and every instruction after it**.
+- Order from least to most frequently changing: base image, system packages, dependency manifests and install, **then** source code.
+- Combine `apt-get update && apt-get install ... && rm -rf /var/lib/apt/lists/*` in one `RUN`; deleting files in a later layer hides them but doesn't shrink the image.
+! Copy the lockfile and install before copying the code.
+
+## A Good Multi-Stage Dockerfile
+```dockerfile
+# build stage: full JDK and Maven, never shipped
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /src
+COPY pom.xml .
+RUN mvn -q dependency:go-offline          # cached until pom.xml changes
+COPY src ./src
+RUN mvn -q package -DskipTests
+
+# runtime stage: JRE only, non-root
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+RUN addgroup -S app && adduser -S app -G app
+COPY --from=build /src/target/app.jar app.jar
+USER app
+EXPOSE 8080
+HEALTHCHECK CMD wget -qO- http://localhost:8080/actuator/health || exit 1
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]
+```
+- **Multi-stage** builds keep compilers and build tools out of the final image: often 80 to 95% smaller and far fewer CVEs.
+! Build fat, ship thin.
+
+## Dockerfile Instructions That Get Asked
+```text
+CMD vs ENTRYPOINT   ENTRYPOINT is the program; CMD is its default args (overridable)
+COPY vs ADD         prefer COPY; ADD also unpacks tars and fetches URLs
+ARG vs ENV          ARG exists only at build time; ENV persists into the container
+EXPOSE              documentation only: it never publishes a port
+WORKDIR / USER      set the directory and the (non-root) user
+```
+- Use **exec form** `CMD ["./app"]`, not shell form `CMD ./app`: shell form makes `/bin/sh` PID 1, which swallows `SIGTERM` so your app never shuts down cleanly.
+! JSON-array form, or SIGTERM never reaches your app.
+
+## Small, Pinned, Reproducible Images
+- Prefer slim, Alpine or **distroless** bases: faster pulls, smaller attack surface. Rough targets: under ~150 MB for JVM/Node/Python apps, under ~30 MB for static binaries.
+- Never build from floating `:latest`; pin a version, ideally with a digest (`node:22-slim@sha256:...`), and let Renovate or Dependabot bump it.
+- `.dockerignore` keeps `.git`, `node_modules`, `target/` and secrets out of the build context.
+- Find bloat: `docker history <image>` or `dive`.
+! latest is not a version.
+
+## BuildKit Features
+- Cache mounts: `RUN --mount=type=cache,target=/root/.m2 mvn package` keeps dependency caches across builds.
+- Secret mounts: `RUN --mount=type=secret,id=npmrc ...` for private registries. Never pass tokens via `ARG` or `ENV`: they end up in image history.
+- Multi-architecture images (`linux/amd64,linux/arm64`) with `docker buildx build --platform`.
+! Secrets go in secret mounts, never in layers.
+
+### Networking
+
+## Bridge Networks & DNS
+> By default each container gets a private IP on the `docker0` bridge, reaching the internet through host NAT. On a **user-defined bridge** network, Docker's built-in DNS lets containers reach each other **by name** (`postgres:5432`, `redis:6379`); on the default bridge they can't.
+```bash
+docker network create app-net
+docker run -d --network app-net --name db postgres:17
+docker run -d --network app-net --name api -e DB_HOST=db shop-api:1.4
+```
+- Docker Compose creates one user-defined network per project automatically.
+- Inside a container, `localhost` is the container itself, not the host or other containers.
+! Same user-defined network = reach each other by container name.
+
+## Publishing Ports Safely
+- Ports are closed to the outside until published with `-p host:container`.
+- `-p 5432:5432` binds to `0.0.0.0` (every interface) and can bypass UFW firewall rules on Linux; for local databases use `-p 127.0.0.1:5432:5432`.
+- An app bound to `127.0.0.1` inside its container is unreachable from other containers: bind to `0.0.0.0`.
+- Network modes: `--network host` (no isolation, Linux only, max throughput), `none` (no network), `container:<id>` (share another container's stack).
+! Bind databases to 127.0.0.1 on the host, apps to 0.0.0.0 in the container.
+
+## Debugging Container Networking
+- `docker network inspect app-net` shows which containers are attached and their IPs.
+- Run a toolbox container on the same network (e.g. `nicolaka/netshoot`) to use `dig`, `curl`, `ss`, `nc`.
+- Checklist: same network? correct service name and port? app listening on `0.0.0.0`? container healthy?
+! Most "can't connect" bugs are wrong network, wrong name, or a 127.0.0.1 bind.
+
+### Volumes & Storage
+
+## Volumes, Bind Mounts & tmpfs
+```text
+Named volume   -v pgdata:/var/lib/postgresql/data   Docker-managed; durable state (databases)
+Bind mount     -v ./src:/app/src                    exact host path; hot reload in dev
+tmpfs          --tmpfs /run/secrets:size=16m        RAM only; secrets, scratch data
+```
+- The container's writable layer (OverlayFS, copy-on-write) is slow for heavy writes and dies with the container: never keep databases or uploads there.
+- Named volumes survive container recreation and image upgrades, but **back them up**; `docker compose down -v` deletes them.
+- Add `:ro` to config bind mounts so the container can't modify host files.
+! Volumes for data, bind mounts for dev, tmpfs for secrets.
+
+## Disk Hygiene
+- `docker system df` shows space used by images, build cache, containers and volumes.
+- Clean up on CI runners: `docker builder prune`, `docker image prune -a`.
+- Container logs grow forever by default: set `max-size` and `max-file` for the json-file log driver in `daemon.json`.
+! Unrotated logs and old images are what fill Docker hosts.
+
+### Compose
+
+## Docker Compose
+> **Compose** defines a multi-container app (API, database, cache) in one YAML file and runs it with one command; ideal for local development and simple deployments.
+```yaml
+services:
+  api:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    environment: { DB_HOST: db, SPRING_PROFILES_ACTIVE: dev }
+    depends_on:
+      db: { condition: service_healthy }
+  db:
+    image: postgres:17
+    environment: { POSTGRES_PASSWORD: dev }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready"], interval: 5s }
+volumes:
+  pgdata:
+```
+- `docker compose up -d`, `logs -f api`, `down` (keeps volumes), `down -v` (deletes them).
+- `depends_on` alone waits only for the container to start; add a healthcheck condition to wait for "ready".
+! Compose for one host; Kubernetes for a fleet.
+
+### Production
+
+## Hardening Containers
+- Run as a non-root `USER`; drop capabilities (`--cap-drop=ALL`, add back only what's needed); `--security-opt no-new-privileges`.
+- `--read-only` root filesystem, with writes only to a tmpfs `/tmp`.
+- Never mount `/var/run/docker.sock` into an app container: that is root on the host.
+- Secrets come at runtime (orchestrator secrets, a secrets manager), never in `ENV` lines or image layers.
+! Non-root, read-only, no extra capabilities, no docker.sock.
+
+## Signals, Health & Limits
+- `docker stop` sends **SIGTERM**, waits 10 s, then **SIGKILL**. Trap SIGTERM: stop accepting work, drain in-flight requests, exit 0.
+- Set `--memory` and `--cpus` so one leaky container can't take down the host; without a memory cap a leak triggers the host OOM killer.
+- `HEALTHCHECK` should hit a real endpoint (`/healthz`, `/actuator/health`), not just `true`. On a single host, `--restart unless-stopped` recovers crashes.
+! Handle SIGTERM, cap memory, check real health.
+
+## Logs & the CI Pipeline
+- Log structured JSON to **stdout/stderr**, not files in the container; a collector (Fluent Bit, Vector) ships them off the node.
+- CI: build multi-stage, **scan** (Trivy or Grype, fail on critical fixable CVEs), generate an SBOM, **sign** the digest (Cosign), push to the registry.
+- Promote the **same digest** from staging to production; never rebuild for prod.
+! Build once, scan, sign, promote by digest.
+
+### Must-Know Questions
+
+## Docker Questions
+Q*: Container vs virtual machine?
+A: A container is an isolated process sharing the host kernel, isolated with namespaces and limited with cgroups, so it is light and starts fast; a VM runs a full guest OS on a hypervisor with stronger isolation but more overhead.
+Q*: Image vs container?
+A: An image is an immutable set of read-only layers; a container is a running instance of it with a writable layer on top.
+Q*: How do you make Docker builds fast and images small?
+A: Order the Dockerfile so dependencies install before source is copied, use multi-stage builds with slim or distroless runtime images, a `.dockerignore`, and BuildKit cache mounts.
+Q*: CMD vs ENTRYPOINT?
+A: ENTRYPOINT is the executable that always runs; CMD supplies default arguments that `docker run` can override. Use the exec (JSON array) form for both.
+Q*: How do containers talk to each other?
+A: Put them on the same user-defined network; Docker's DNS resolves container or Compose service names, so the API reaches the database at `db:5432`.
+Q: How do you persist data?
+A: With named volumes (or bind mounts in development); anything in the container's writable layer is lost when the container is removed.
+Q: What does EXPOSE do?
+A: It only documents the port; publishing happens with `-p` at run time.
+Q: Why does my container take 10 seconds to stop?
+A: The app never gets or handles SIGTERM, often because shell-form CMD makes `/bin/sh` PID 1; Docker then waits 10 seconds and sends SIGKILL.
+Q: How do you secure a container?
+A: Minimal pinned base images, non-root user, dropped capabilities, read-only filesystem, no Docker socket, runtime secrets, resource limits, and image scanning and signing in CI.
+Q: ARG vs ENV?
+A: ARG is available only during the build; ENV is set in the image and visible to the running container. Neither is safe for secrets.

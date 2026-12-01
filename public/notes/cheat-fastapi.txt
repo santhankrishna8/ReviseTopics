@@ -1,0 +1,247 @@
+# 01 | FastAPI Cheat Sheet | ASGI and async, parameters, Pydantic models, dependency injection, errors, auth, background work, streaming LLM responses, testing and deployment on one page. | FastAPI on one page
+
+### Basics
+
+## What is FastAPI?
+> **FastAPI** is a Python web framework for building APIs from **type hints**: the hints drive request parsing, validation (via **Pydantic**), serialisation and automatic **OpenAPI** docs. It runs on **ASGI**, so it supports `async` natively.
+```python
+from fastapi import FastAPI
+app = FastAPI(title="Orders API")
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+# fastapi dev main.py   ->  docs at /docs (Swagger UI) and /redoc
+```
+- Built on **Starlette** (web layer) and **Pydantic** (data). Served by **Uvicorn**.
+! Type hints in, validation and docs out.
+
+## ASGI vs WSGI
+> **WSGI** (Flask, Django classic) handles one request per worker thread synchronously; **ASGI** is the async successor, so one process can wait on many slow I/O calls at once, and it supports WebSockets and streaming.
+- Matters for AI apps: LLM calls take seconds; async lets one worker hold hundreds of them open.
+! ASGI = async WSGI, plus WebSockets and streaming.
+
+## async def vs def
+- `async def` endpoints run on the event loop: use them with **async libraries** (`httpx.AsyncClient`, `asyncpg`, async OpenAI client) and always `await`.
+- Plain `def` endpoints run in a **thread pool**, so blocking code (requests, sync DB drivers) is safe there.
+- **Trap:** blocking calls (`time.sleep`, `requests.get`) inside `async def` freeze the whole event loop for every user.
+- CPU-heavy work (model inference): a process pool, a worker queue (Celery, RQ) or a separate model server.
+! Async libs in async def; blocking code in def.
+
+### Requests & Models
+
+## Path, Query and Body
+```python
+from typing import Annotated
+from fastapi import Path, Query
+
+@app.get("/items/{item_id}")
+async def get_item(
+    item_id: Annotated[int, Path(ge=1)],                 # path: /items/7
+    q: Annotated[str | None, Query(max_length=50)] = None,  # query: ?q=...
+    limit: int = 20,
+): ...
+
+@app.post("/items", status_code=201)
+async def create(item: ItemIn) -> ItemOut: ...          # Pydantic model = JSON body
+```
+- Rule: names in the path are path params; Pydantic models are the body; other simple types are query params.
+- Bad input returns **422** with field-level errors automatically.
+! Path for identity, query for options, model for body.
+
+## Pydantic Models
+```python
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+class UserIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8)
+    age: int = Field(ge=18)
+
+    @field_validator("email")
+    @classmethod
+    def lower(cls, v: str) -> str:
+        return v.lower()
+
+class UserOut(BaseModel):
+    id: int
+    email: EmailStr
+    model_config = {"from_attributes": True}   # build from ORM objects
+```
+- Separate **input** and **output** models so secrets (password) never leak in responses.
+- v2 API: `model_validate`, `model_dump`, `model_dump_json`, `model_config`.
+! Model in, model out: never return the DB object raw.
+
+## response_model & Status Codes
+```python
+@app.get("/users/{id}", response_model=UserOut)       # filters fields to UserOut
+async def read(id: int): return await repo.get(id)
+
+@app.delete("/users/{id}", status_code=204)
+async def delete(id: int) -> None: ...
+```
+- The return type annotation or `response_model` validates and filters the output and documents it.
+! response_model is the output filter.
+
+### Dependency Injection
+
+## Depends()
+> `Depends()` injects a value produced by a function: DB sessions, the current user, settings, pagination. FastAPI resolves, caches per request and documents them.
+```python
+async def get_db():
+    async with SessionLocal() as session:
+        yield session                    # code after yield = cleanup
+
+async def current_user(token: Annotated[str, Depends(oauth2_scheme)],
+                       db: Annotated[AsyncSession, Depends(get_db)]) -> User:
+    user = await verify(token, db)
+    if not user: raise HTTPException(401, "Invalid token")
+    return user
+
+@app.get("/me")
+async def me(user: Annotated[User, Depends(current_user)]) -> UserOut:
+    return user
+```
+- Dependencies can depend on others; the same dependency is called once per request.
+- `app.dependency_overrides[get_db] = fake_db` swaps them in tests.
+! Depends = Spring's DI, as plain functions.
+
+## Routers & Project Layout
+```text
+app/
+  main.py            app = FastAPI(); app.include_router(users.router)
+  routers/users.py   router = APIRouter(prefix="/users", tags=["users"])
+  models.py          SQLAlchemy models
+  schemas.py         Pydantic models
+  deps.py            get_db, current_user
+  config.py          Settings(BaseSettings) from env vars
+```
+! One APIRouter per feature, wired in main.py.
+
+### Errors, Security & Middleware
+
+## Error Handling
+```python
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
+
+raise HTTPException(status_code=404, detail="Order not found")
+
+class QuotaExceeded(Exception): ...
+
+@app.exception_handler(QuotaExceeded)
+async def quota_handler(request: Request, exc: QuotaExceeded):
+    return JSONResponse(status_code=429, content={"detail": "Quota exceeded"})
+```
+! HTTPException for expected errors; exception handlers for domain errors.
+
+## Authentication
+- `OAuth2PasswordBearer(tokenUrl="token")` reads `Authorization: Bearer <jwt>`; verify the JWT (PyJWT) in a `current_user` dependency.
+- Hash passwords with **bcrypt / argon2** (pwdlib or passlib), never store plain text.
+- Role checks: a dependency like `require_role("admin")`, or `Security()` with scopes.
+- API keys: `APIKeyHeader(name="X-API-Key")`.
+! Auth is just a dependency that raises 401.
+
+## Middleware & CORS
+```python
+from fastapi.middleware.cors import CORSMiddleware
+app.add_middleware(CORSMiddleware, allow_origins=["https://app.example.com"],
+                   allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
+
+@app.middleware("http")
+async def timing(request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    response.headers["X-Process-Time"] = f"{time.perf_counter() - start:.3f}"
+    return response
+```
+- Never `allow_origins=["*"]` together with credentials.
+! Middleware wraps every request: logging, timing, CORS, request ids.
+
+### Async Work & LLM Serving
+
+## Background Tasks & Lifespan
+```python
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.model = load_model()        # startup: load once
+    yield
+    await app.state.http.aclose()         # shutdown: clean up
+
+app = FastAPI(lifespan=lifespan)
+
+@app.post("/signup")
+async def signup(user: UserIn, tasks: BackgroundTasks):
+    tasks.add_task(send_welcome_email, user.email)   # runs after the response
+```
+- `BackgroundTasks` is for small fire-and-forget jobs; use Celery / a queue for long or retryable work.
+! Load models in lifespan, not per request.
+
+## Streaming LLM Responses
+```python
+from fastapi.responses import StreamingResponse
+
+@app.post("/chat")
+async def chat(req: ChatIn):
+    async def tokens():
+        stream = await client.chat.completions.create(model=MODEL, messages=req.messages, stream=True)
+        async for chunk in stream:
+            yield f"data: {chunk.choices[0].delta.content or ''}\n\n"
+    return StreamingResponse(tokens(), media_type="text/event-stream")
+```
+- Server-Sent Events for one-way token streams; WebSockets (`@app.websocket`) for two-way chat.
+- Add timeouts, retries with backoff, and a per-user rate limit around the model call.
+! Stream tokens so the user sees output in under a second.
+
+### Testing & Deployment
+
+## Testing
+```python
+from fastapi.testclient import TestClient
+
+def test_health():
+    client = TestClient(app)
+    r = client.get("/health")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
+
+app.dependency_overrides[get_db] = lambda: fake_session   # swap real dependencies
+```
+- Async tests: `httpx.AsyncClient` with `ASGITransport(app=app)` and `pytest-asyncio`.
+! TestClient + dependency_overrides covers most tests.
+
+## Deployment
+- `fastapi run` or `uvicorn main:app --workers 4` (or Gunicorn with Uvicorn workers) behind a reverse proxy.
+- Docker image with a slim Python base; config from env vars via `pydantic-settings`.
+- Health and readiness endpoints, structured logging, OpenTelemetry tracing, Prometheus metrics.
+- Workers ~ CPU cores for CPU work; async handles I/O concurrency inside each worker.
+! One process per core, async inside each.
+
+## FastAPI vs Flask vs Django
+```text
+FastAPI  async, type hints, Pydantic, auto docs   APIs, ML / LLM serving
+Flask    minimal, sync (async bolted on)          small apps, legacy
+Django   batteries included: ORM, admin, auth     full web apps
+```
+! FastAPI for APIs, Django for full-stack sites, Flask for tiny services.
+
+### Must-Know Questions
+
+## FastAPI Questions
+Q*: Why is FastAPI fast?
+A: It runs on ASGI with Starlette and Uvicorn, so async endpoints handle many concurrent I/O-bound requests on one worker, and Pydantic v2's validation core is written in Rust.
+Q*: async def vs def endpoints?
+A: `async def` runs on the event loop and must only await non-blocking calls; `def` runs in a thread pool, so it is the safe choice for blocking libraries.
+Q*: What is Depends?
+A: FastAPI's dependency injection: a function whose result is injected into the endpoint, used for DB sessions, auth, settings and shared parameters, and easy to override in tests.
+Q*: How does FastAPI validate requests?
+A: From type hints and Pydantic models; invalid input automatically returns a 422 response with details for each failing field.
+Q*: How would you serve an LLM feature with FastAPI?
+A: An async endpoint with Pydantic input and output models, the model client created once in lifespan, streaming responses over SSE, timeouts and retries, rate limiting and auth as dependencies, and tracing for latency and cost.
+Q: What is the lifespan event used for?
+A: Startup and shutdown logic: loading models, creating connection pools and HTTP clients once, and closing them cleanly.
+Q: BackgroundTasks vs Celery?
+A: BackgroundTasks runs small jobs in the same process after the response; Celery or another queue is for long, heavy or retryable jobs that must survive restarts.
+Q: How do you test a FastAPI app?
+A: With `TestClient` (or `httpx.AsyncClient`) against the app, and `dependency_overrides` to replace the database, auth or external clients with fakes.

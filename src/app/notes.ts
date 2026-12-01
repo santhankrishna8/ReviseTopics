@@ -116,7 +116,7 @@ const reCache = new Map<string, RegExp>();
 function tokenRe(lang: string): RegExp {
   let re = reCache.get(lang);
   if (!re) {
-    const hash = /^(python|py|bash|sh|yaml|yml|toml|properties|dockerfile)$/.test(lang);
+    const hash = /^(python|py|bash|sh|yaml|yml|toml|properties|dockerfile|hcl)$/.test(lang);
     const lite = /^(html|xml|json|bash|sh|nginx|toml|yaml|yml|http|markdown|md)$/.test(lang);
     const sql = lang === 'sql';
     const comment = sql ? String.raw`--[^\n]*|\/\*[\s\S]*?\*\/`

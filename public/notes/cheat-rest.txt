@@ -1,0 +1,235 @@
+# 01 | REST APIs & JSON Cheat Sheet | REST principles, HTTP methods and status codes, URI design, versioning, pagination, caching, security and JSON with Jackson on one page. | REST on one page
+
+### REST Basics
+
+## What is REST?
+> **REST** (Representational State Transfer) is an architectural style for APIs: everything is a **resource** with a URI, clients manipulate it through **representations** (usually JSON) using standard **HTTP methods**, and every request is **stateless**.
+- **Example:** `GET /orders/42` returns order 42 as JSON; `DELETE /orders/42` removes it.
+- REST is a style, not a protocol or standard; "RESTful" APIs follow its constraints to different degrees.
+! Nouns in the URL, verbs in the HTTP method.
+
+## The Six Constraints
+```text
+Client-server        UI and data storage evolve separately
+Stateless            each request carries everything needed (token, ids)
+Cacheable            responses say if and how long they can be cached
+Uniform interface    resources + URIs + methods + representations + HATEOAS
+Layered system       proxies, gateways, CDNs can sit in between
+Code on demand       (optional) server can send executable code
+```
+- **Stateless** is the one interviewers dig into: no server-side session, so any instance can serve any request and you scale horizontally.
+! "Client, Stateless, Cache, Uniform, Layers, Code": the last one is optional.
+
+## REST vs SOAP vs GraphQL vs gRPC
+```text
+REST     resources over HTTP, JSON, cacheable, simple    public and CRUD APIs
+SOAP     XML envelope, WSDL contract, WS-Security        legacy enterprise, banking
+GraphQL  one endpoint, client picks fields               many clients, nested data
+gRPC     Protobuf over HTTP/2, streaming, codegen        fast service-to-service
+```
+! REST for public APIs; gRPC inside; GraphQL when clients need flexible shapes.
+
+### HTTP Methods
+
+## Methods, Safe and Idempotent
+```text
+Method   Use                    Safe  Idempotent  Body
+GET      read                   yes   yes         no
+HEAD     headers only           yes   yes         no
+OPTIONS  allowed methods, CORS  yes   yes         no
+POST     create / action        no    no          yes
+PUT      replace whole          no    yes         yes
+PATCH    partial update         no    not always  yes
+DELETE   remove                 no    yes         optional
+```
+- **Safe:** does not change server state. **Idempotent:** repeating the request leaves the same state as doing it once (the response may differ, e.g. 404 on a second DELETE).
+! Retries are safe only for idempotent methods.
+
+## PUT vs PATCH vs POST
+> **PUT** replaces the whole resource at a known URI; **PATCH** changes some fields; **POST** creates a new resource under a collection (server picks the id) or runs an action.
+```http
+PUT   /users/7   {"name":"Ann","email":"a@x.io","role":"ADMIN"}   full replacement
+PATCH /users/7   {"role":"ADMIN"}                                   only role changes
+POST  /users     {"name":"Ann","email":"a@x.io"}                   201 + Location: /users/8
+```
+- Fields missing from a PUT body are reset; missing from a PATCH body are left alone.
+! PUT = replace, PATCH = edit, POST = create.
+
+## Idempotency Keys
+> To make a **POST** safe to retry (payments, orders), the client sends a unique `Idempotency-Key` header; the server stores the key with the first result and returns that result for repeats.
+- Store key + request hash + response for 24 hours or so; reject the same key with a different body (`422`).
+! Network timeouts happen; idempotency keys stop double charges.
+
+### Status Codes
+
+## Codes You Must Know
+```text
+200 OK              GET / PUT / PATCH succeeded with a body
+201 Created         POST created it; send Location header
+202 Accepted        queued for async processing
+204 No Content      success, no body (DELETE, some PUTs)
+301 / 308           moved permanently (308 keeps the method)
+304 Not Modified    cached copy is still valid (ETag)
+400 Bad Request     malformed or invalid input
+401 Unauthorized    not authenticated (missing / bad token)
+403 Forbidden       authenticated but not allowed
+404 Not Found       no such resource
+405 Method Not Allowed
+409 Conflict        duplicate, version conflict
+415 Unsupported Media Type   wrong Content-Type
+422 Unprocessable   valid JSON, fails business rules
+429 Too Many Requests   rate limited; send Retry-After
+500 Internal Server Error   bug on the server
+502 / 503 / 504     bad gateway / unavailable / gateway timeout
+```
+! 4xx = the client should change the request; 5xx = the server failed.
+
+## 401 vs 403, 400 vs 422
+- **401:** "who are you?" (no or invalid credentials). **403:** "I know you, but you can't" (insufficient role).
+- **400:** the request is malformed (bad JSON, wrong type). **422:** well-formed but fails validation or business rules.
+- Hide existence of private resources by returning **404** instead of 403 when appropriate.
+! 401 is authentication, 403 is authorization.
+
+## Consistent Error Bodies (RFC 9457)
+> Return errors in one shape: **Problem Details** (`application/problem+json`).
+```json
+{
+  "type": "https://api.example.com/errors/insufficient-funds",
+  "title": "Insufficient funds",
+  "status": 422,
+  "detail": "Balance is 30.00, transfer needs 50.00",
+  "instance": "/transfers/981",
+  "errors": [{ "field": "amount", "message": "must be <= 30.00" }]
+}
+```
+- Spring Boot: `ProblemDetail` + `@RestControllerAdvice`; set `spring.mvc.problemdetails.enabled=true`.
+- Never leak stack traces or SQL in error bodies.
+! One error format across every endpoint.
+
+### Designing URIs
+
+## Naming Rules
+- Plural nouns for collections: `/orders`, `/orders/42`. Lowercase, hyphens: `/order-items`.
+- Nest only for real ownership, max two levels: `/customers/7/orders`; otherwise filter: `/orders?customerId=7`.
+- No verbs: not `/getOrders` or `/createUser`. No file extensions; use the `Accept` header.
+- Actions that are not CRUD: a sub-resource (`POST /orders/42/cancellation`) or a clear action (`POST /orders/42/cancel`).
+! If you can't name it as a noun, model the action as a resource.
+
+## Path vs Query Parameters
+> **Path** identifies a resource (`/users/7`); **query** filters, sorts, searches or paginates a collection (`/users?role=admin&sort=-createdAt&page=2`).
+- Required identity goes in the path; optional modifiers go in the query.
+! Path = which one; query = which ones and how.
+
+## Headers Worth Knowing
+```text
+Content-Type: application/json        what I am sending
+Accept: application/json              what I want back
+Authorization: Bearer <jwt>           credentials
+Location: /orders/43                  where the new resource is (201)
+ETag / If-None-Match / If-Match       caching and concurrency
+Cache-Control: max-age=60             caching rules
+Retry-After: 30                       when to retry (429, 503)
+Idempotency-Key: 7f3c...              safe POST retries
+```
+! Content-Type describes the body you send; Accept asks for the body you get.
+
+### Versioning, Paging & Caching
+
+## API Versioning
+```text
+URI path      /v1/orders                 simplest, visible, cache friendly (most common)
+Query         /orders?version=1          easy, but clutters
+Header        X-API-Version: 1           clean URLs, harder to test
+Media type    Accept: application/vnd.shop.v1+json   most RESTful, most complex
+```
+- **Breaking:** removing or renaming fields, changing types, new required input. **Non-breaking:** adding optional fields or endpoints.
+- Deprecate with `Deprecation` and `Sunset` headers and a migration window.
+! Add, don't change: new fields are free, removed fields need a new version.
+
+## Pagination: Offset vs Cursor
+> **Offset** (`?page=3&size=20`) is simple and lets users jump pages but gets slow and skips or repeats rows when data changes. **Cursor** (`?after=eyJpZCI6NDJ9&limit=20`) uses the last seen key, so it is fast and stable for feeds and large tables.
+```json
+{ "data": [ ... ], "page": { "size": 20, "nextCursor": "eyJpZCI6NjJ9", "hasNext": true } }
+```
+- Cap `size` (e.g. max 100) and always sort by a unique, indexed key.
+! Admin tables: offset. Infinite scroll and big data: cursor.
+
+## HTTP Caching & Conditional Requests
+- `Cache-Control: max-age=300` (fresh for 5 min), `no-cache` (revalidate every time), `no-store` (never store), `private` vs `public`.
+- **ETag** is a version fingerprint: the client sends `If-None-Match: "v7"`; unchanged returns **304 Not Modified** with no body.
+- **Optimistic locking:** `PUT` with `If-Match: "v7"`; if someone changed it, **412 Precondition Failed** instead of a lost update.
+! ETag saves bandwidth on GET and prevents lost updates on PUT.
+
+## Richardson Maturity Model & HATEOAS
+```text
+Level 0  one URI, POST everything (RPC over HTTP)
+Level 1  resources: /orders/42
+Level 2  HTTP verbs + status codes        <- most "REST" APIs
+Level 3  hypermedia: responses carry links to next actions (HATEOAS)
+```
+- HATEOAS: `"_links": { "self": ..., "cancel": { "href": "/orders/42/cancel" } }`. Spring HATEOAS builds them.
+! Most real APIs stop at level 2; know what level 3 adds.
+
+### Security & Quality
+
+## Securing a REST API
+- **HTTPS** everywhere; **authentication** with OAuth 2.0 / JWT bearer tokens; **authorization** checked on every request, per resource (prevent IDOR: user 7 must not read `/orders` of user 8).
+- **Validate** all input (`@Valid`), limit body size, use parameterised queries.
+- **Rate limiting** (429), **CORS** allow-list (not `*` with credentials), security headers, no secrets in URLs (they end up in logs).
+- Return generic errors; log details server-side with a correlation id.
+! Authenticate, authorise per object, validate, rate limit, log.
+
+## Good API Checklist
+- Consistent naming, plural nouns, standard status codes, one error format.
+- Pagination, filtering and sorting on every list. Idempotent writes where clients retry.
+- Versioning and deprecation policy, OpenAPI docs (springdoc), examples.
+- Timeouts, rate limits, observability (request id, metrics, tracing).
+! Predictable beats clever.
+
+### JSON & Jackson
+
+## JSON Rules
+> **JSON** has six value types: **string, number, boolean, null, object, array**. Keys must be double-quoted strings.
+- Invalid JSON: single quotes, trailing commas, comments, `undefined`, `NaN`, unquoted keys.
+- No date type: send **ISO-8601** strings (`"2026-11-29T10:15:00Z"`). Send money and big ids as strings or minor units to avoid float and 2^53 precision loss.
+! Double quotes, no trailing commas, dates as ISO strings.
+
+## Jackson in Spring Boot
+> Spring Boot uses **Jackson's `ObjectMapper`** to convert JSON to Java objects (deserialise) and back (serialise) for `@RequestBody` and `@ResponseBody`.
+```java
+public record UserDto(
+    long id,
+    @JsonProperty("full_name") String name,
+    @JsonFormat(pattern = "yyyy-MM-dd") LocalDate joined,
+    @JsonIgnore String passwordHash) {}
+
+@JsonInclude(JsonInclude.Include.NON_NULL)   // skip null fields
+@JsonIgnoreProperties(ignoreUnknown = true)  // tolerate extra input fields
+```
+- Read generics with `TypeReference`: `mapper.readValue(json, new TypeReference<List<UserDto>>() {})`.
+- Never expose JPA entities directly: lazy-loading errors, infinite recursion on bidirectional links, leaked fields. Map to DTOs.
+! Entities in, entities out = bugs; use DTOs.
+
+### Must-Know Questions
+
+## REST Questions
+Q*: What makes an API RESTful?
+A: Resources identified by URIs, standard HTTP methods for actions, stateless requests, representations like JSON, correct status codes and cacheable responses.
+Q*: What is the difference between PUT and PATCH?
+A: PUT replaces the whole resource and is idempotent; PATCH updates only the fields sent and may not be idempotent.
+Q*: What does idempotent mean? Which methods are?
+A: Making the same request many times leaves the server in the same state as making it once. GET, HEAD, OPTIONS, PUT and DELETE are idempotent; POST is not.
+Q*: 401 vs 403?
+A: 401 means not authenticated (missing or invalid credentials); 403 means authenticated but not permitted.
+Q*: Why should REST be stateless?
+A: Each request carries all it needs, so any server instance can handle it, which makes horizontal scaling, load balancing and failover simple.
+Q*: How do you version an API?
+A: Usually in the URI (`/v1/...`); alternatives are headers or media types. Only breaking changes need a new version, with a deprecation period for the old one.
+Q: Offset vs cursor pagination?
+A: Offset is simple and supports jumping to a page but is slow on deep pages and unstable when data changes; cursor pagination uses the last seen key, so it is fast and consistent.
+Q: What is an ETag?
+A: A fingerprint of a resource version. Clients send it back in `If-None-Match` to get 304 when unchanged, or in `If-Match` to avoid overwriting someone else's update.
+Q: What is HATEOAS?
+A: Hypermedia as the Engine of Application State: responses include links to related actions, so clients navigate the API from responses instead of hardcoding URLs.
+Q: How do you secure a REST API?
+A: HTTPS, token-based authentication (OAuth 2.0 / JWT), authorization checks per resource, input validation, rate limiting, a strict CORS policy and no sensitive data in URLs or error messages.

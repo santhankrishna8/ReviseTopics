@@ -1,4 +1,4 @@
-# 01 | System Design Interview Cheat Sheet | The framework, the building blocks, the trade-offs and the numbers, each with a hook. Read before the interview. | System Design on one page
+# 01 | System Design Interview Cheat Sheet | The framework, the building blocks, the trade-offs and the numbers, each with a hook. Read before the interview. The "How to Answer" cards follow Suraj's "System design made easy" notes. | System Design on one page
 
 ### Framework
 
@@ -18,6 +18,49 @@ Memory read ~100 ns | SSD ~100 us | same-DC round trip ~0.5 ms | cross-continent
 ```
 - Read-heavy: cache and replicate. Write-heavy: shard and queue.
 ! Round aggressively; the order of magnitude matters, not the digits.
+
+### How to Answer
+
+## What Every Design Is Judged On
+> System design is building something that stays **fast, reliable, scalable and easy to change** as users grow, and explaining *why* each box is there.
+- **Fast:** low latency for the common path. **Reliable:** keeps working when a part fails. **Scalable:** handles 10x users by adding machines. **Easy to change:** new features don't need a rewrite.
+- Trace one request left to right: user, load balancer, app servers, cache, database; plus a queue for slow jobs and a CDN for files.
+! Boxes are easy; the "why" is what gets graded.
+
+## Spend Your 45 Minutes
+```text
+Ask the requirements       ~5 min    what must it do, how many users
+Estimate + API             ~5 min    QPS, storage, the few key calls
+Big picture (boxes)        ~10 min   one working end-to-end design
+Deep dive                  ~20 min   the 2-3 hardest parts
+Bottlenecks + wrap-up      ~5 min    what breaks first and the fix
+```
+- Timings are a guide; follow the interviewer if they steer you.
+! Most of the score is in the deep dive: get there by minute 20.
+
+## Start Simple, Scale on Evidence
+- **Vertical** scaling (a bigger machine) is easy but hits a ceiling; **horizontal** (more machines) has no ceiling but needs stateless servers and a load balancer.
+- When the database is the bottleneck, in order: **cache** popular reads, add **read replicas**, then **shard** (split data across databases). SQL for related, transactional data; NoSQL for huge, simple-access data.
+- Sharding and microservices on day one are a classic mistake: start with one service and one database, then scale the part the numbers say is hot.
+! Scale the bottleneck you can measure, not the one you imagine.
+
+## Name the Trade-off
+- **Consistency vs availability** (when the network partitions): a bank picks consistent, a social feed picks available.
+- **Latency vs throughput:** time for one request vs requests per second; batching raises throughput but adds latency.
+- **Speed vs cost:** more servers, replicas and caches are faster but cost more.
+- Every answer: say what you chose, why, and what you gave up.
+! Chose, because, gave up: three parts to every decision.
+
+## An 8-Week Study Plan
+```text
+Week 1     basics: client-server, HTTP, DNS, latency numbers (skip if known)
+Weeks 2-3  building blocks: load balancer, cache, DB, queue, CDN
+Weeks 4-5  scaling: replicas, sharding, consistent hashing, async
+Week 6     trade-offs: CAP, consistency models, cost
+Weeks 7-8  practice: 2-3 timed problems a week, drawn on paper
+```
+- Practice set: URL shortener, chat app, news feed, rate limiter, then notification system, file storage, ride sharing.
+! Timed and drawn, or it doesn't count as practice.
 
 ### Building Blocks
 

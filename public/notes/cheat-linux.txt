@@ -1,0 +1,185 @@
+# 01 | Linux & Production Debugging Cheat Sheet | Processes and threads, CPU load, memory, disk and I/O, logs, the commands to reach for, and a step-by-step method for "the server is slow" and "production is down" questions. | Linux on one page
+
+### Processes
+
+## Process vs Thread
+> A **process** is a running program with its own memory space; a **thread** is a unit of execution inside a process that **shares** its memory. In Linux both are **tasks** scheduled by the kernel; threads are just tasks that share an address space.
+```text
+Process   own memory, own file descriptors, isolated; crash stays contained
+Thread    shared heap, own stack; cheap to create; races need locks
+```
+- A Java app is one process (the JVM) with many threads (request threads, GC threads).
+! Processes isolate; threads share.
+
+## Process States
+```text
+R  running or runnable (waiting for a CPU)
+S  sleeping, interruptible (waiting for an event, most processes)
+D  uninterruptible sleep, usually waiting on disk or NFS I/O
+Z  zombie: exited, parent has not collected its exit status
+T  stopped (Ctrl+Z, debugger)
+```
+- Many processes in **D** = storage trouble. Zombies use no memory but fill the process table; fix the parent.
+! D state means "stuck waiting for I/O".
+
+## Signals
+```bash
+kill -15 <pid>   # SIGTERM: please shut down cleanly (default)
+kill -9  <pid>   # SIGKILL: stop now, no cleanup (last resort)
+kill -1  <pid>   # SIGHUP: often "reload config"
+kill -3  <pid>   # SIGQUIT: a JVM prints a thread dump to stdout
+```
+- Exit codes: 137 = 128 + 9 (killed, often OOM), 143 = 128 + 15 (SIGTERM).
+! TERM first, KILL only if it won't stop.
+
+### CPU & Load
+
+## Load Average
+> **Load average** (1, 5, 15 minutes in `uptime` or `top`) is the average number of tasks **running or waiting** to run, plus tasks in **uninterruptible I/O wait** on Linux. Compare it with the number of CPU cores.
+- Load 8 on 8 cores: fully busy. Load 8 on 2 cores: work is queuing. High load with low CPU use: usually tasks stuck on disk (D state).
+- Rising 1-minute vs 15-minute value: getting worse right now.
+! Load / cores > 1 means things are waiting.
+
+## Reading CPU in top
+```text
+%Cpu(s): 45.0 us, 5.0 sy, 0.0 ni, 30.0 id, 18.0 wa, 0.0 hi, 0.5 si, 1.5 st
+us  your code          sy  kernel work (syscalls)
+id  idle               wa  iowait: CPU idle, waiting on disk
+st  steal: the hypervisor gave your vCPU's time to another VM
+```
+- High **us**: hot code paths, busy loops, GC (profile it). High **sy**: too many syscalls or context switches.
+- High **wa**: disk is the bottleneck, not CPU. High **st**: noisy neighbour or burstable instance out of credits; move to another instance type.
+! 100% CPU can mean four different problems: us, sy, wa, st.
+
+### Memory
+
+## free vs available
+```bash
+free -h
+#        total   used   free   shared  buff/cache   available
+# Mem:    16Gi   6.1Gi  0.4Gi  0.2Gi   9.5Gi        9.3Gi
+```
+- Linux uses spare RAM as **page cache** for files; it is given back when apps need it. So low **free** is normal; watch **available**.
+- **Swap** use with steady swapping in and out (`vmstat` si/so) means real memory pressure and slowness.
+! Watch available, not free.
+
+## OOM Killer & JVM Memory
+- When memory runs out, the kernel's **OOM killer** kills a process (often the biggest). Check `dmesg -T | grep -i "killed process"`.
+- In containers, the limit is the cgroup limit: the JVM must fit **heap + metaspace + thread stacks + direct buffers** under it. Use `-XX:MaxRAMPercentage=75` instead of a fixed `-Xmx` larger than the container.
+- Growing heap that never comes back after full GC: a memory leak. Take a heap dump (`jcmd <pid> GC.heap_dump`) and look for the biggest retainers.
+! Container OOM is about total process memory, not just heap.
+
+### Disk & Files
+
+## Disk Full & I/O
+```bash
+df -h                       # which filesystem is full
+df -i                       # out of inodes (millions of tiny files)
+du -sh /var/log/* | sort -h # what is big
+lsof +L1                    # deleted files still held open (space not freed)
+iostat -xz 1                # disk utilisation, await (latency), queue
+```
+- Deleting a log file a process still writes to frees nothing until the process closes it or restarts; truncate instead: `: > app.log`.
+- Fix the cause: log rotation (`logrotate`), retention, shipping logs off the box.
+! Disk full but du disagrees? A deleted file is still open.
+
+## Files, Permissions & Descriptors
+- `chmod 640 file` = owner rw, group r, others none (r=4, w=2, x=1). `chown app:app file`.
+- Everything is a file: sockets and pipes use **file descriptors**. "Too many open files": raise `ulimit -n` and look for leaked connections (`ls /proc/<pid>/fd | wc -l`).
+! Too many open files is usually a connection leak.
+
+## /proc: Ask the Kernel
+```bash
+cat /proc/<pid>/status     # state, threads, memory (VmRSS)
+cat /proc/<pid>/stack      # where a stuck task waits in the kernel (root)
+ls -l /proc/<pid>/fd       # open files and sockets
+cat /proc/loadavg /proc/meminfo
+```
+! /proc shows what a process is doing right now.
+
+### Logs & Services
+
+## systemd & Logs
+```bash
+systemctl status nginx          # running? last log lines
+systemctl restart app && systemctl enable app
+journalctl -u app -f            # follow a service's logs
+journalctl -u app --since "10 min ago" -p err
+tail -f /var/log/app.log | grep -i error
+grep -c " 500 " access.log      # count errors
+awk '{print $1}' access.log | sort | uniq -c | sort -rn | head   # top client IPs
+```
+! journalctl -u for services, tail -f for files, awk-sort-uniq for counts.
+
+## Commands to Reach For
+```text
+top / htop          CPU, memory, load per process
+ps aux --sort=-%mem top memory users
+vmstat 1            run queue, swap, iowait over time
+iostat -xz 1        disk latency and utilisation
+ss -tulpn           listening ports and owning processes
+lsof -i :8080       who holds this port
+strace -p <pid>     system calls a process is making
+dmesg -T            kernel messages: OOM kills, disk errors
+jstack / jcmd       Java thread dumps, heap info
+```
+! USE method: for each resource, check Utilisation, Saturation, Errors.
+
+### Production Debugging Method
+
+## "The API Is Slow": A Method
+```text
+1. Scope    all endpoints or one? all users or some? since when? (a deploy?)
+2. Metrics  latency p50/p95/p99, error rate, traffic (RED); CPU, memory, disk, network (USE)
+3. Trace    where the time goes: app code, DB query, downstream call, queueing
+4. Narrow   slow query log / EXPLAIN, thread dump, GC logs, connection pool waits
+5. Fix      smallest safe change; roll back first if a deploy caused it
+6. Prevent  alert, test, runbook, postmortem
+```
+- Common causes: a missing index or N+1 queries, exhausted DB or HTTP connection pools, long GC pauses, a slow downstream with no timeout, lock contention, noisy neighbours.
+! Measure before you guess; change one thing at a time.
+
+## High CPU in a Java Service
+```bash
+top -H -p <pid>                 # which threads burn CPU (thread ids in decimal)
+printf '%x\n' <tid>             # to hex, to find it in the dump
+jstack <pid> | grep -A 20 <hex-tid>   # what that thread is executing
+```
+- Also check GC: very frequent or long collections show up as high CPU and latency spikes (`jstat -gcutil <pid> 1000`).
+- Hung app with low CPU: threads are blocked or waiting; take 3 thread dumps a few seconds apart and compare.
+! Thread dump + the hot thread id = the line of code.
+
+## Production Incident Playbook
+- **Mitigate first:** roll back, fail over, scale out, disable a feature flag. Find the root cause after users are safe.
+- Communicate: one incident lead, a status update cadence, a shared timeline.
+- Afterwards: a **blameless postmortem** with timeline, impact, root cause, contributing factors, and action items with owners.
+- Track **MTTD** (detect) and **MTTR** (recover); define **SLIs**, **SLOs** and an **error budget**.
+! Stop the bleeding, then find the cause.
+
+## Bug You Can't Reproduce
+- Gather exact context: request id, user, time, version, inputs; correlate logs and traces by that id.
+- Compare environments: config, data volume, feature flags, dependency versions, time zones, concurrency.
+- Add targeted logging or metrics, then wait for the next occurrence; replay the failing input in staging.
+! Correlation ids turn "random" into a timeline.
+
+### Must-Know Questions
+
+## Linux & Debugging Questions
+Q*: Process vs thread?
+A: A process has its own memory space; threads run inside a process and share its memory, which makes them cheaper but means shared data needs synchronization.
+Q*: What does load average mean?
+A: The average number of tasks running or waiting for CPU (and, on Linux, waiting on disk I/O) over 1, 5 and 15 minutes; compare it with the CPU core count.
+Q*: The server has little free memory. Is that a problem?
+A: Not by itself: Linux uses spare memory for page cache and frees it on demand. Check the "available" column and whether the system is swapping.
+Q*: An API became slow. How do you investigate?
+A: Find the scope and when it started (deploy?), check latency, errors and resource metrics, use traces to see where time goes, then drill into slow queries, thread dumps, GC and connection pools. Roll back if a deploy caused it.
+Q*: How do you find which part of a Java app uses CPU?
+A: `top -H` on the process to find the hot thread, convert its id to hex, and look it up in a `jstack` thread dump; also check GC activity.
+Q: SIGTERM vs SIGKILL?
+A: SIGTERM asks the process to shut down and can be handled for cleanup; SIGKILL stops it immediately and cannot be caught.
+Q: Disk is full but you deleted big logs. Why is space not freed?
+A: A process still holds the deleted file open; find it with `lsof +L1` and restart it or truncate the file instead of deleting.
+Q: What is iowait and what is steal time?
+A: iowait is CPU idle while waiting on disk I/O; steal is time the hypervisor gave your virtual CPU to other VMs.
+Q: What do you do first in a production outage?
+A: Mitigate: roll back, fail over or disable the feature to restore service, communicate status, and investigate the root cause afterwards in a blameless postmortem.

@@ -1,0 +1,245 @@
+# 01 | Java Streams & Lambdas Cheat Sheet | Lambdas, functional interfaces, the stream pipeline, collectors and Optional on one page. Every card: the line to say, a snippet, the trap. | Streams on one page
+
+### Lambdas & Functional Interfaces
+
+## Lambda Expression
+> A **lambda** is an anonymous function you pass as a value: `(params) -> body`. It implements a **functional interface** (exactly one abstract method).
+```java
+Comparator<String> byLen = (a, b) -> Integer.compare(a.length(), b.length());
+Runnable r = () -> System.out.println("hi");
+```
+- **Why:** pass behaviour (a filter, a sort rule) without an anonymous class.
+- Captured local variables must be **effectively final**: the lambda may run later or on another thread.
+! Lambda = a method body with no name, typed by the interface it fills.
+
+## The Four Core Functional Interfaces
+> `Predicate<T>` tests, `Function<T,R>` maps, `Consumer<T>` uses, `Supplier<T>` creates.
+```text
+Predicate<T>    boolean test(T t)      filter(...)
+Function<T,R>   R apply(T t)           map(...)
+Consumer<T>     void accept(T t)       forEach(...)
+Supplier<T>     T get()                orElseGet(...), generate(...)
+UnaryOperator<T> / BinaryOperator<T>   map / reduce on one type
+BiFunction<T,U,R>, BiConsumer<T,U>     two arguments
+```
+- Primitive versions avoid boxing: `IntPredicate`, `ToIntFunction`, `IntStream`.
+- Compose: `p.and(q)`, `p.negate()`, `f.andThen(g)`, `f.compose(g)`.
+! "Test, map, use, make": Predicate, Function, Consumer, Supplier.
+
+## Method References
+> A **method reference** is a shorter lambda that only calls an existing method: `String::toUpperCase` is `s -> s.toUpperCase()`.
+```text
+Static            Integer::parseInt      s -> Integer.parseInt(s)
+Bound instance    System.out::println    x -> System.out.println(x)
+Unbound instance  String::length         s -> s.length()
+Constructor       ArrayList::new         () -> new ArrayList<>()
+```
+! Use one when the lambda just forwards its arguments.
+
+### The Stream Pipeline
+
+## What is a Stream?
+> A **stream** is a lazy pipeline over a data source: **source → intermediate operations → one terminal operation**. It does not store data and does not change the source.
+```java
+List<String> names = employees.stream()          // source
+    .filter(e -> e.salary() > 50_000)            // intermediate (lazy)
+    .map(Employee::name)                          // intermediate (lazy)
+    .sorted()
+    .toList();                                    // terminal: runs everything
+```
+- **Lazy:** nothing runs until the terminal operation. **Single use:** a consumed stream throws `IllegalStateException`.
+- Elements flow one at a time through the whole chain (vertical processing), which is why `findFirst` can stop early.
+! No terminal operation, no work.
+
+## Intermediate vs Terminal Operations
+> **Intermediate** operations return a new stream and are lazy; **terminal** operations produce a result or side effect and close the stream.
+```text
+Intermediate: filter map flatMap distinct sorted peek limit skip
+              takeWhile dropWhile mapToInt boxed mapMulti
+Terminal:     forEach collect toList reduce count min max
+              anyMatch allMatch noneMatch findFirst findAny toArray
+Short-circuit: limit, findFirst, findAny, anyMatch, allMatch, noneMatch
+Stateful:     sorted, distinct (must see many elements before emitting)
+```
+! Returns a Stream? Intermediate. Returns anything else? Terminal.
+
+## map vs flatMap
+> `map` turns each element into **one** element; `flatMap` turns each element into a **stream** and flattens the streams into one.
+```java
+List<List<Integer>> nested = List.of(List.of(1, 2), List.of(3));
+nested.stream().map(List::size).toList();               // [2, 1]
+nested.stream().flatMap(List::stream).toList();          // [1, 2, 3]
+words.stream().flatMap(w -> w.chars().mapToObj(c -> (char) c)).distinct();
+```
+! One-to-one is map; one-to-many-then-flatten is flatMap.
+
+## Creating Streams
+- From collections: `list.stream()`, `map.entrySet().stream()`.
+- From values and arrays: `Stream.of(a, b, c)`, `Arrays.stream(arr)`, `IntStream.range(0, 10)` (end exclusive), `rangeClosed`.
+- Generated: `Stream.iterate(1, x -> x * 2).limit(10)`, `Stream.iterate(0, i -> i < 10, i -> i + 1)`, `Stream.generate(UUID::randomUUID).limit(5)`.
+- Others: `"abc".chars()`, `Files.lines(path)` (close it: try-with-resources), `Pattern.compile(",").splitAsStream(s)`.
+! Infinite streams need `limit` or a short-circuiting terminal.
+
+## reduce
+> `reduce` folds all elements into one value with an identity and an associative accumulator.
+```java
+int sum = nums.stream().reduce(0, Integer::sum);
+Optional<Integer> max = nums.stream().reduce(Integer::max);   // no identity -> Optional
+int total = orders.stream().mapToInt(Order::qty).sum();       // prefer the specialised form
+```
+- The accumulator must be **associative** and the identity neutral, or parallel results break.
+! For sums, counts and joins, use `sum()`, `count()`, `Collectors.joining` instead of reduce.
+
+### Collectors
+
+## toList, toSet, toMap
+```java
+List<String> a = s.toList();                                  // Java 16: unmodifiable
+List<String> b = s.collect(Collectors.toList());              // mutable in practice, no guarantee
+Map<Long, Employee> byId = emps.stream()
+    .collect(Collectors.toMap(Employee::id, e -> e));
+Map<String, Integer> merged = words.stream()
+    .collect(Collectors.toMap(w -> w, w -> 1, Integer::sum)); // merge on duplicate key
+```
+- **Trap:** `toMap` throws `IllegalStateException` on a duplicate key unless you pass a merge function, and NPE on a null value.
+- Want a specific map: `toMap(k, v, merge, LinkedHashMap::new)`.
+! toMap + duplicate keys = exception; give it a merge function.
+
+## groupingBy & partitioningBy
+> `groupingBy` makes a `Map<K, List<T>>` keyed by a classifier; a **downstream collector** changes what each group holds. `partitioningBy` splits into `true` / `false`.
+```java
+Map<String, List<Employee>> byDept = emps.stream().collect(groupingBy(Employee::dept));
+Map<String, Long> countByDept = emps.stream().collect(groupingBy(Employee::dept, counting()));
+Map<String, Double> avgPay = emps.stream().collect(groupingBy(Employee::dept, averagingDouble(Employee::salary)));
+Map<String, Optional<Employee>> topPaid = emps.stream()
+    .collect(groupingBy(Employee::dept, maxBy(comparingDouble(Employee::salary))));
+Map<Boolean, List<Employee>> seniors = emps.stream().collect(partitioningBy(e -> e.age() > 40));
+```
+- Other downstreams: `mapping`, `summingInt`, `toSet`, `joining`, `collectingAndThen`, `filtering`, `flatMapping`.
+! groupingBy = SQL GROUP BY; the downstream collector is the aggregate.
+
+## joining, counting, summarizing, teeing
+```java
+String csv = names.stream().collect(joining(", ", "[", "]"));     // [a, b, c]
+IntSummaryStatistics st = nums.stream().mapToInt(i -> i).summaryStatistics();
+st.getMin(); st.getMax(); st.getAverage(); st.getSum(); st.getCount();
+double range = nums.stream().collect(teeing(                     // Java 12
+    minBy(naturalOrder()), maxBy(naturalOrder()), (mn, mx) -> mx.get() - mn.get()));
+```
+! One pass for min, max, average and count: `summaryStatistics()`.
+
+### Sorting, Optional & Primitives
+
+## Sorting with Comparator
+```java
+emps.stream().sorted(Comparator.comparing(Employee::dept)
+        .thenComparing(Employee::salary, Comparator.reverseOrder())
+        .thenComparing(Employee::name))
+    .toList();
+list.sort(Comparator.comparingInt(String::length).reversed());
+Comparator.nullsFirst(Comparator.naturalOrder());
+```
+- **Trap:** `comparing(...).reversed()` after a lambda with an untyped parameter fails to infer; use a method reference or `comparing((Employee e) -> e.age())`.
+! comparing, thenComparing, reversed: build the sort like a sentence.
+
+## Optional
+> `Optional<T>` is a return type that says "there may be no value", so callers must handle absence instead of getting `null`.
+```java
+String city = findUser(id)
+    .map(User::address).map(Address::city)
+    .filter(c -> !c.isBlank())
+    .orElse("Unknown");
+findUser(id).ifPresentOrElse(this::greet, this::signUp);
+User u = findUser(id).orElseThrow(() -> new NotFoundException(id));
+```
+- `orElse(x)` always evaluates `x`; `orElseGet(() -> x)` evaluates only when empty. Use `orElseGet` for expensive defaults.
+- Don't: use `Optional` for fields or parameters, call `get()` without checking, or return `null` from an Optional method.
+! Optional is for return values; chain map / filter / orElse, never `get()` blind.
+
+## Primitive Streams & Boxing
+> `IntStream`, `LongStream`, `DoubleStream` avoid boxing and add `sum`, `average`, `range`, `summaryStatistics`.
+```java
+int total = items.stream().mapToInt(Item::price).sum();
+OptionalDouble avg = IntStream.of(3, 5, 7).average();
+List<Integer> boxed = IntStream.range(0, 5).boxed().toList();
+```
+! `mapToInt` before math; `boxed()` to go back to objects.
+
+### Parallel Streams & Pitfalls
+
+## Parallel Streams
+> `parallelStream()` splits work across the common **ForkJoinPool**. It helps only for large, CPU-bound, stateless work on splittable sources.
+- Good: big `ArrayList` or arrays, pure functions, cheap merge. Bad: I/O, small data, `LinkedList`, ordered ops like `limit` and `findFirst`, shared mutable state.
+- Blocking calls inside a parallel stream starve the shared pool for the whole JVM.
+- `forEach` in parallel has no order; use `forEachOrdered` if order matters (and lose some speed).
+! Measure first: parallel is often slower.
+
+## Common Stream Mistakes
+- Side effects in `map` or `filter` (modifying outside lists): use a collector instead.
+- `peek` for logic: it is for debugging and may not run (e.g. `count()` can skip it).
+- Reusing a stream: build a new one or keep a `Supplier<Stream<T>>`.
+- `collect(toList())` then mutating, assuming a mutable list: use `toCollection(ArrayList::new)`.
+- Modifying the source collection during the pipeline: `ConcurrentModificationException`.
+- `sorted()` on an infinite stream never ends; `distinct()` on a huge stream holds everything in memory.
+! Streams should read like a query: no side effects.
+
+## Stream vs Loop
+- Stream: declarative, composable, easy grouping and parallelism; slightly slower for tiny hot loops and harder to debug.
+- Loop: clearer for early exits with complex state, checked exceptions, or mutating several variables.
+! Pick whichever reads clearer; the speed difference rarely matters.
+
+### Classic Stream Coding Questions
+
+## Frequency, Duplicates, First Non-Repeated
+```java
+Map<Character, Long> freq = s.chars().mapToObj(c -> (char) c)
+    .collect(groupingBy(identity(), LinkedHashMap::new, counting()));
+Character firstUnique = freq.entrySet().stream()
+    .filter(e -> e.getValue() == 1).map(Map.Entry::getKey).findFirst().orElse(null);
+Set<Integer> seen = new HashSet<>();
+List<Integer> dups = nums.stream().filter(n -> !seen.add(n)).distinct().toList();
+```
+! `LinkedHashMap::new` keeps first-seen order for "first non-repeated".
+
+## Second Highest, Top N, Max by Group
+```java
+Optional<Integer> second = nums.stream().distinct()
+    .sorted(Comparator.reverseOrder()).skip(1).findFirst();
+List<Employee> top3 = emps.stream()
+    .sorted(comparingDouble(Employee::salary).reversed()).limit(3).toList();
+Map<String, Employee> topByDept = emps.stream().collect(toMap(Employee::dept, e -> e,
+    BinaryOperator.maxBy(comparingDouble(Employee::salary))));
+```
+! "Nth highest" = distinct, sort descending, skip N-1, findFirst.
+
+## Strings, Joins and Transforms
+```java
+String reversed = Arrays.stream(sentence.split(" ")).map(w -> new StringBuilder(w).reverse())
+    .collect(joining(" "));
+Map<Integer, List<String>> byLength = words.stream().collect(groupingBy(String::length));
+List<Integer> squaresOfEvens = nums.stream().filter(n -> n % 2 == 0).map(n -> n * n).toList();
+boolean allPositive = nums.stream().allMatch(n -> n > 0);
+```
+! Say the steps out loud first: filter, map, then collect.
+
+### Must-Know Questions
+
+## Streams Questions
+Q*: What is the difference between intermediate and terminal operations?
+A: Intermediate operations (`filter`, `map`, `sorted`) return a new stream and are lazy; terminal operations (`collect`, `forEach`, `count`) produce a result and trigger the whole pipeline. A stream runs only once a terminal operation is called.
+Q*: map vs flatMap?
+A: `map` transforms each element into exactly one element; `flatMap` transforms each element into a stream and flattens them into one stream, e.g. a list of lists into one list.
+Q*: What is a functional interface?
+A: An interface with one abstract method, so a lambda can implement it. Examples: `Predicate`, `Function`, `Consumer`, `Supplier`, `Runnable`, `Comparator`.
+Q*: Collection vs Stream?
+A: A collection stores data and can be iterated many times; a stream is a lazy, single-use pipeline that computes values on demand and never modifies its source.
+Q*: orElse vs orElseGet?
+A: `orElse` evaluates its argument every time; `orElseGet` calls the supplier only when the Optional is empty, so use it for expensive defaults.
+Q: When should you not use a parallel stream?
+A: For small data, I/O or blocking work, ordered operations, sources that split poorly like `LinkedList`, or code with shared mutable state.
+Q: What does toMap do with duplicate keys?
+A: It throws `IllegalStateException` unless you pass a merge function as the third argument.
+Q: Can you reuse a stream?
+A: No. After a terminal operation it is consumed; calling it again throws `IllegalStateException`.
+Q: Stream.toList() vs Collectors.toList()?
+A: `toList()` (Java 16) returns an unmodifiable list; `Collectors.toList()` makes no guarantee about mutability (it is an `ArrayList` in practice).

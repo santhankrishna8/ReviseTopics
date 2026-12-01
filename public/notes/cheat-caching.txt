@@ -1,0 +1,196 @@
+# 01 | Caching Cheat Sheet | Where caches live, read and write strategies, eviction, invalidation and failure modes, Spring Cache, Redis, HTTP and AI caching on one page. | Caching on one page
+
+### Fundamentals
+
+## What is a Cache?
+> A **cache** is a small, fast store that keeps copies of data that is expensive to fetch or compute, so repeat reads are faster and the source does less work.
+- **Hit:** found in the cache. **Miss:** go to the source, then usually store the result. **Hit ratio** = hits / (hits + misses); aim high (often 80 to 95%+).
+- Cache data that is **read often, changes rarely, and is costly** to get. Don't cache data that must always be exact (balances at payment time) unless you accept staleness.
+! A cache trades freshness and memory for speed.
+
+## Where Caches Live
+```text
+Browser       HTTP cache, service worker, localStorage
+CDN / edge    static files, public API responses
+API gateway   response cache
+App (local)   in-process: HashMap, Caffeine           ~100 ns, per instance
+Distributed   Redis, Memcached                         ~0.5 ms, shared by all
+Database      buffer pool, query cache
+ORM           Hibernate first- and second-level cache
+CPU           L1 / L2 / L3
+```
+! The closer to the user, the faster and the harder to invalidate.
+
+## Local vs Distributed Cache
+> A **local** cache (Caffeine) lives inside each app instance: fastest, but every instance has its own copy that can disagree. A **distributed** cache (Redis) is shared: one copy, survives restarts, costs a network hop.
+- Common combo: small local L1 (seconds TTL) in front of Redis L2.
+! Local = fast but inconsistent across instances; distributed = shared but a network call.
+
+## TTL
+> **TTL (time to live)** expires an entry after a fixed time, which bounds how stale data can get.
+- Short TTL: fresher, more misses. Long TTL: more hits, staler data. Add **jitter** (random +/- 10%) so keys don't all expire together.
+! Every cached entry needs a TTL or an explicit eviction path.
+
+### Strategies
+
+## Read & Write Strategies
+```text
+Cache-aside     app reads cache; on miss reads DB and fills cache    most common
+Read-through    cache itself loads from DB on miss                   library-managed
+Write-through   write cache and DB together (sync)                   consistent, slower writes
+Write-behind    write cache now, DB later (async batch)              fast writes, can lose data
+Write-around    write DB only; cache fills on next read              good for write-once data
+```
+! Default answer: cache-aside reads + update DB then delete the cache key.
+
+## Cache-Aside in Code
+```java
+public Product get(long id) {
+    Product p = redis.get(key(id));
+    if (p != null) return p;                       // hit
+    p = repo.findById(id).orElseThrow();           // miss: load
+    redis.set(key(id), p, Duration.ofMinutes(10));  // fill with TTL
+    return p;
+}
+public void update(Product p) {
+    repo.save(p);                                  // 1. write the source of truth
+    redis.delete(key(p.id()));                     // 2. invalidate, don't update
+}
+```
+- **Delete** rather than update the key on writes: two concurrent updates can otherwise leave the older value in the cache.
+! Write the DB, then delete the key.
+
+## Eviction Policies
+```text
+LRU    evict least recently used        general default
+LFU    evict least frequently used      stable hot sets
+FIFO   evict oldest inserted            simple
+TTL    evict when expired               freshness bound
+W-TinyLFU  Caffeine's frequency + recency admission   best hit ratio
+```
+- Redis `maxmemory-policy`: `allkeys-lru`, `allkeys-lfu`, `volatile-lru` (only keys with TTL), `noeviction` (errors when full).
+! LRU is the default answer; Caffeine uses W-TinyLFU.
+
+## LRU Cache in Java
+```java
+class Lru<K, V> extends LinkedHashMap<K, V> {
+    private final int cap;
+    Lru(int cap) { super(16, 0.75f, true); this.cap = cap; }   // true = access order
+    @Override protected boolean removeEldestEntry(Map.Entry<K, V> e) { return size() > cap; }
+}
+```
+- From scratch: **HashMap + doubly linked list**, O(1) get and put. Not thread-safe; wrap or use Caffeine.
+! Access-order LinkedHashMap + removeEldestEntry = LRU in 5 lines.
+
+### Problems & Consistency
+
+## Stampede, Penetration, Avalanche
+```text
+Stampede     hot key expires, 1000 requests hit DB at once
+             fix: single-flight lock, refresh-ahead, stale-while-revalidate
+Penetration  requests for keys that don't exist always miss
+             fix: cache the "not found" briefly, Bloom filter, validate ids
+Avalanche    many keys expire together or the cache node dies
+             fix: TTL jitter, replicas / cluster, circuit breaker, warm-up
+Hot key      one key overloads one node
+             fix: local L1 copy, key replicas (key#1..#n)
+```
+! Stampede = one key, Penetration = missing keys, Avalanche = many keys.
+
+## Keeping Cache and DB Consistent
+- Caches are **eventually consistent**. Pick how stale is acceptable per data type.
+- Invalidate on write (delete the key); for many services, publish change events (Kafka, CDC with Debezium) and have consumers evict.
+- **Delayed double delete:** delete, write DB, delete again after a short delay to clear values re-cached by in-flight reads.
+- Version keys (`product:42:v7`) to switch atomically.
+! "There are only two hard things: cache invalidation and naming things."
+
+### Spring Boot Cache
+
+## Spring Cache Annotations
+```java
+@EnableCaching @SpringBootApplication class App {}
+
+@Cacheable(value = "products", key = "#id", unless = "#result == null")
+public Product find(long id) { ... }            // run once, then served from cache
+
+@CachePut(value = "products", key = "#p.id")
+public Product update(Product p) { ... }        // always runs, refreshes cache
+
+@CacheEvict(value = "products", key = "#id")
+public void delete(long id) { ... }             // removes the entry
+@CacheEvict(value = "products", allEntries = true)
+```
+- Default key: the method parameters. `condition` decides before the call, `unless` after (can use `#result`).
+! Cacheable reads, CachePut refreshes, CacheEvict removes.
+
+## Providers & the Proxy Trap
+- Default provider is a `ConcurrentHashMap` (no TTL, no eviction): fine for demos only. Use **Caffeine** (local, `maximumSize`, `expireAfterWrite`) or **Redis** (`spring-boot-starter-data-redis`, `spring.cache.redis.time-to-live`).
+- Caching works through a **proxy**: calling a `@Cacheable` method from the **same class** (`this.find()`) skips the cache. Same trap as `@Transactional`.
+- Cached objects must be serialisable for Redis (JSON serializer recommended).
+! Self-invocation bypasses the cache proxy.
+
+### Redis
+
+## Redis Essentials
+> **Redis** is an in-memory key-value data store with rich data types, used as a cache, session store, rate limiter, queue and lock service. Commands run on one thread, so each is atomic.
+```text
+String      SET k v EX 60, INCR counter              cache values, counters
+Hash        HSET user:7 name Ann                     objects
+List        LPUSH / RPOP                             queues
+Set         SADD tags java                           unique members
+Sorted set  ZADD board 100 ann, ZREVRANGE            leaderboards, rate windows
+Stream      XADD / XREADGROUP                        event log with consumer groups
+```
+- Persistence: **RDB** snapshots (compact, can lose recent writes) and **AOF** append log (durable, bigger); often both.
+- Scale: replicas + **Sentinel** for failover; **Cluster** shards data over 16,384 hash slots.
+! Redis = fast shared memory with data structures.
+
+## Redis Use Cases Beyond Caching
+- **Sessions** shared across instances (Spring Session).
+- **Rate limiting:** `INCR` + `EXPIRE` per user per window, or a sorted-set sliding window.
+- **Distributed lock:** `SET lock:order42 <token> NX PX 30000`; release only if the token matches (Lua script). Use Redisson for production.
+- Leaderboards (sorted sets), pub/sub, idempotency keys, OTP storage.
+! NX + expiry + owner token = a safe simple lock.
+
+### HTTP, Frontend & AI Caching
+
+## HTTP and CDN Caching
+- `Cache-Control: public, max-age=31536000, immutable` for fingerprinted assets (`app.3f9c.js`); `no-cache` for `index.html` so new deploys are picked up.
+- **ETag / If-None-Match** returns **304** when unchanged; `stale-while-revalidate` serves stale while refreshing.
+- CDNs cache at the edge; purge or version URLs on deploy (**cache busting**).
+! Hash the filename, cache forever; never cache the HTML long.
+
+## Caching in Angular
+- `shareReplay({ bufferSize: 1, refCount: true })` in a service: one HTTP call shared by many subscribers.
+- HTTP **interceptor** with a `Map<url, response>` for GET caching; clear on writes.
+- Service worker (`@angular/service-worker`) for offline and asset caching.
+! shareReplay for "load once, share everywhere".
+
+## Caching in LLM Apps
+- **Prompt caching** (provider side): reuse a long, stable prompt prefix (system prompt, documents) at a lower price and latency; keep the stable part first.
+- **Response caching:** exact match on (model, prompt, params) for repeated questions.
+- **Semantic caching:** embed the query; if a past query is similar above a threshold (e.g. cosine 0.95), return its answer. Risk: wrong answer for a subtly different question.
+- **Embedding cache:** don't re-embed unchanged chunks (key by content hash). **KV cache:** inside the model, reuses attention keys and values for earlier tokens.
+! Stable prefix first, then cache exact, then semantic with a strict threshold.
+
+### Must-Know Questions
+
+## Caching Questions
+Q*: What is caching and why use it?
+A: Keeping copies of frequently read, expensive data in a faster store, which cuts latency and load on the database or downstream service.
+Q*: Explain cache-aside.
+A: The app checks the cache first; on a miss it reads the database, stores the result with a TTL, and returns it. On writes it updates the database and deletes the cache key.
+Q*: How do you keep the cache consistent with the database?
+A: Use TTLs to bound staleness, delete keys on writes (not update), and for distributed systems publish change events so every service evicts its copy.
+Q*: What is a cache stampede and how do you prevent it?
+A: Many requests miss the same expired hot key and hit the database together. Prevent with a lock so one request reloads, refresh-ahead, or serving stale data while revalidating.
+Q*: How does @Cacheable work, and when does it not?
+A: A proxy checks the cache before calling the method and stores the result after. It does not work when the method is called from the same class, because the call skips the proxy.
+Q: Local cache vs Redis?
+A: A local cache is fastest but each instance has its own possibly inconsistent copy; Redis is shared across instances and survives restarts but costs a network hop.
+Q: LRU vs LFU?
+A: LRU evicts what was used least recently; LFU evicts what is used least often. LFU suits stable popular items; LRU adapts faster to change.
+Q: What is a semantic cache?
+A: A cache for LLM answers keyed by query embeddings, returning a stored answer when a new query is similar enough to a past one.
+Q: What should you not cache?
+A: Rapidly changing data where staleness is harmful, user-specific sensitive data in shared caches, and data that is cheap to fetch.

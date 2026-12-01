@@ -1,0 +1,201 @@
+# 01 | Terraform Cheat Sheet | Infrastructure as Code with Terraform: the plan and apply workflow, state, modules, safe changes and scaling to many stacks. Outline follows Yoshik's "Terraform in five pages" (uptime.engineer). | Terraform on one page
+
+### Core Workflow
+
+## What is Terraform?
+> **Terraform** is an **Infrastructure as Code** tool: you **declare** the infrastructure you want in **HCL**, and Terraform compares it with what exists and makes only the changes needed, through **providers** that call cloud APIs (AWS, GCP, Azure, Kubernetes, GitHub...).
+- **Declarative** (describe the end state) vs **imperative** scripts (list the steps). Terraform builds a **dependency graph** and creates independent resources in parallel.
+- Every change becomes a reviewable Git diff instead of console clicks ("click-ops").
+- **OpenTofu** is the open-source fork (after the 2023 licence change); same language and workflow.
+! Describe the end state; Terraform works out the diff.
+
+## init, plan, apply
+```bash
+terraform init                 # download pinned providers and modules, set up the backend
+terraform fmt && terraform validate
+terraform plan -out=tfplan     # compare code with real state, print the exact diff
+terraform apply tfplan         # apply exactly the reviewed plan
+terraform destroy              # remove everything in this state (careful)
+```
+- In CI, save the plan and apply that file, so what runs is exactly what was reviewed.
+! init once, plan always, apply only what you reviewed.
+
+## Reading a Plan
+```text
++   create
+~   update in place
+-/+ destroy and recreate (replacement)
+-   destroy
+Plan: 2 to add, 1 to change, 0 to destroy.
+```
+- A harmless-looking rename or a change to an immutable field (like a database's engine or subnet) can force **replacement**, which means data loss for a database.
+- Always read the summary counts and every destroy line before approving production.
+! Read every `-/+` before you type yes.
+
+## Files & Building Blocks
+```hcl
+terraform {
+  required_version = ">= 1.9"
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 5.0" }
+  }
+  backend "s3" {
+    bucket       = "acme-tf-state"
+    key          = "prod/network.tfstate"
+    region       = "us-east-1"
+    use_lockfile = true
+  }
+}
+variable "env" { type = string }
+locals { tags = { env = var.env, team = "payments" } }
+resource "aws_s3_bucket" "logs" {
+  bucket = "acme-${var.env}-logs"
+  tags   = local.tags
+}
+data "aws_vpc" "main" { tags = { Name = "main" } }
+output "bucket_arn" { value = aws_s3_bucket.logs.arn }
+```
+- Common layout: `main.tf` (resources), `variables.tf` (inputs), `outputs.tf` (exports), `versions.tf` (pins).
+- **resource** creates and manages; **data** only reads something that exists; **locals** compute values once.
+! resource manages, data reads, variable inputs, output exports.
+
+## Pin Versions
+- Pin Terraform with `required_version` and providers with `~>` ranges; commit `.terraform.lock.hcl` so every laptop and CI runner uses the same provider builds.
+- Upgrade providers in their own pull request and expect a zero-diff plan.
+! Unpinned providers = surprise diffs.
+
+### State
+
+## What State Is
+> The **state file** (`terraform.tfstate`) maps each resource in your code to the real object's ID in the cloud, plus its attributes and dependencies. Without it, Terraform wouldn't know which bucket or VPC it already owns.
+- Never edit it by hand; use `terraform state mv / rm`, `import` and `moved` blocks.
+- Treat it like a production database: back it up, restrict it, and never lose it.
+! State is Terraform's memory of what it owns.
+
+## Remote State & Locking
+> Store state in a **remote backend** (S3, GCS, Azure Blob, HCP Terraform), never in Git, and turn on **locking** so two applies can't run at once and corrupt it.
+- S3 now supports native lock files (`use_lockfile = true`); older setups use a DynamoDB table.
+- Enable **bucket versioning** to roll back a corrupted state; add `*.tfstate*` to `.gitignore` from day one.
+- `terraform force-unlock` only after confirming no apply is still running.
+! Remote, locked, versioned.
+
+## Secrets in State
+- State stores attribute values in **plain text**, including generated passwords and keys. `sensitive = true` only hides CLI output, not state contents.
+- Encrypt the backend (KMS), limit access to CI roles, and prefer having apps fetch secrets at runtime from Secrets Manager, Vault or SSM.
+! Anyone who can read state can read your secrets.
+
+## Drift & Importing
+> **Drift** is when real infrastructure no longer matches the code (someone changed it in the console).
+- Detect it with scheduled `terraform plan -detailed-exitcode` (exit code 2 means changes) and alert.
+- Bring existing click-ops resources under code with `import` blocks, then plan until there is no diff.
+- `terraform state rm` makes Terraform forget a resource without deleting it (handing it to another stack).
+! Plan on a schedule; drift is a bug.
+
+### Modules
+
+## Modules
+> A **module** is a reusable group of resources with inputs (variables) and outputs, like a function for infrastructure (a VPC, an EKS cluster, a service with its database).
+```hcl
+module "vpc" {
+  source = "git::https://github.com/acme/tf-modules.git//vpc?ref=v2.4.0"
+  cidr   = "10.0.0.0/16"
+  azs    = ["us-east-1a", "us-east-1b"]
+}
+# elsewhere: subnet_ids = module.vpc.private_subnet_ids
+```
+- Don't wrap a single resource in a thin module; build modules around real, opinionated patterns and bake in defaults (tags, encryption, logging).
+- Small interface: only the variables callers need, with `type`, `description` and `validation`; clean outputs (IDs, ARNs, endpoints). No `provider` blocks inside reusable modules.
+! A good module is understandable in five minutes.
+
+## Versioning & Composition
+- Reference modules by immutable tags (`?ref=v2.4.0`) or registry versions, never `ref=main` in production.
+- Test changes with `terraform test` in a sandbox before tagging.
+- Prefer flat composition from a root stack over modules nested more than two levels; pass dependencies explicitly as inputs.
+! Pin modules like libraries.
+
+## Environments
+- Separate root directories and **separate state** per environment (`envs/dev`, `envs/staging`, `envs/prod`), each calling the same pinned modules with its own `tfvars`.
+- Workspaces share one backend config and are easy to mix up; directories make it impossible for a dev plan to touch prod state.
+! Isolate environments by directory and backend.
+
+### Safe Changes
+
+## count vs for_each
+> `count` indexes resources by position (`[0]`, `[1]`); removing an item in the middle shifts every index and recreates innocent resources. `for_each` indexes by a stable key, so only the removed item changes.
+```hcl
+resource "aws_sqs_queue" "q" {
+  for_each = toset(["orders", "payments", "emails"])
+  name     = "${var.env}-${each.key}"
+}
+# count for on/off only:  count = var.enable_dashboard ? 1 : 0
+```
+! for_each for collections; count only for 0 or 1.
+
+## Lifecycle Rules
+```hcl
+lifecycle {
+  prevent_destroy       = true      # databases, KMS keys, critical buckets
+  create_before_destroy = true      # certificates, launch templates: no gap
+  ignore_changes        = [desired_count]   # field owned by something else (autoscaler)
+}
+```
+- `precondition` and `postcondition` blocks assert invariants (e.g. the AMI must be from our account).
+! Guard anything stateful with prevent_destroy.
+
+## Refactoring with moved
+- Renaming a resource block makes Terraform plan a destroy and a create. A `moved` block (`from = aws_s3_bucket.old`, `to = aws_s3_bucket.logs`) migrates the state instead: zero downtime.
+- Keep `moved` blocks until every environment has applied them.
+! Rename = moved block, never destroy and recreate.
+
+## CI/CD for Terraform
+- Post the formatted `terraform plan` on every pull request; require review; apply automatically from `main`.
+- Authenticate CI with **OIDC** federation instead of long-lived cloud keys; read-only permissions for PR plans, scoped write for apply.
+- Block local `apply` to production once CI is in place.
+! Humans review the plan; CI applies it.
+
+### Scaling Stacks
+
+## Split Large States
+- One huge state (1,000+ resources) is slow to refresh, locks the whole team and has a huge blast radius.
+- Split by lifecycle and ownership: network (rarely changes), data (databases, buckets), apps (daily). Keep stacks small enough that plans finish in a minute or two.
+- Share values between stacks through SSM Parameter Store / Consul read with `data` sources, rather than exposing a whole parent state via `terraform_remote_state`.
+! Small stacks: faster plans, smaller blast radius.
+
+## Policy, Cost & Orchestration
+- **Policy as code:** scan plans with OPA / Conftest, Checkov or Trivy to block public buckets, missing encryption or missing tags.
+- **Infracost** comments the monthly cost change on each pull request.
+- Orchestration: Atlantis, Terragrunt, Spacelift, HCP Terraform or GitHub Actions; plan only the directories a PR touches.
+- Healthy signs: fast plans, zero persistent drift, one owning team per stack, manual hotfixes written back into code the same day.
+! Catch risk and cost in the PR, not in production.
+
+## Terraform vs Others
+```text
+Terraform / OpenTofu   declarative HCL, any cloud, state file
+CloudFormation / CDK   AWS only, AWS manages state
+Pulumi                 IaC in TypeScript / Python / Go
+Ansible                configuration management (inside servers), mostly procedural
+Helm                   templating Kubernetes manifests
+```
+! Terraform provisions infrastructure; Ansible configures servers; Helm packages Kubernetes apps.
+
+### Must-Know Questions
+
+## Terraform Questions
+Q*: What is Infrastructure as Code and why use it?
+A: Defining infrastructure in version-controlled code instead of manual console changes, which makes it reviewable, repeatable, testable and easy to recreate across environments.
+Q*: What is the Terraform state file?
+A: The mapping between resources in code and real cloud objects with their attributes. Terraform uses it to work out what to create, change or destroy.
+Q*: Why use remote state with locking?
+A: So a team shares one source of truth and two applies can't run at the same time and corrupt state or duplicate resources.
+Q*: What does terraform plan do?
+A: Refreshes real state, compares it with the code and shows exactly which resources will be created, updated, replaced or destroyed, without changing anything.
+Q*: count vs for_each?
+A: count indexes by position, so removing an item shifts others and recreates them; for_each uses stable keys, so only the changed item is affected.
+Q: What is drift and how do you handle it?
+A: Real infrastructure differing from code because of manual changes. Detect it with scheduled plans, then either revert it with apply or bring the change into code.
+Q: How do you manage multiple environments?
+A: Separate root directories and state backends per environment, calling the same versioned modules with different variable files.
+Q: How do you keep secrets safe with Terraform?
+A: Encrypt and restrict the state backend, mark variables sensitive, avoid generating long-lived secrets in Terraform, and let apps read secrets from a secrets manager at runtime.
+Q: How do you rename a resource without recreating it?
+A: Add a `moved` block from the old address to the new one, or run `terraform state mv`.

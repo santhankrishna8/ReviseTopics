@@ -1,0 +1,299 @@
+# 01 | Kubernetes Cheat Sheet | Pods and Deployments, networking, storage, autoscaling and debugging: the rules production teams follow and the answers interviewers want. Draws on Yoshik's "Kubernetes in five pages" (uptime.engineer) and Tech Fusionist's "Kubernetes in 10 pages". | Kubernetes on one page
+
+### Architecture
+
+## Desired State & Reconciliation
+> You **declare** what should run (3 replicas of `web`); **controllers** keep comparing that desired state with what actually runs and act to close the gap. Every object has a `spec` (what you want) and a `status` (what Kubernetes observed).
+```text
+kubectl apply -> API server (validates, stores in etcd)
+              -> controller sees 2 of 3 Pods, creates a Pod object
+              -> scheduler picks a node (filter, then score)
+              -> kubelet on that node starts the containers, runs probes
+              -> status flows back through the API server
+```
+- Reconciliation takes time and can stall: missing capacity, a bad image or a broken dependency blocks progress. "3 replicas" proves little until they are Ready and serving.
+! You declare desired state; controllers keep reconciling.
+
+## Control Plane & Nodes
+```text
+kube-apiserver       the front door: kubectl, controllers and kubelets all talk to it
+etcd                 key-value store of cluster state (not your app's data)
+kube-scheduler       assigns new Pods to nodes
+controller-manager   runs the control loops (Deployment, ReplicaSet, Node, Job...)
+cloud-controller     load balancers, routes, volumes from the cloud provider
+kubelet              agent on each node; runs Pods via the container runtime
+kube-proxy / eBPF    implements Service routing on each node
+```
+! API server in the middle; everything else watches it.
+
+## Workload Types
+```text
+Deployment   stateless, interchangeable replicas (web apps, APIs)
+StatefulSet  stable names + per-Pod disks (databases, Kafka)
+DaemonSet    one Pod per node (log shippers, monitoring agents, CNI)
+Job          run to completion (migrations, batch)
+CronJob      creates Jobs on a schedule (nightly reports)
+```
+- Scale by **replicas** (more Pods), not by adding containers to one Pod; extra containers in a Pod are helpers, not replicas.
+- A StatefulSet gives identity and storage only: it does **not** set up database replication or backups for you.
+! Match the controller to the workload.
+
+## Labels, Selectors & Namespaces
+- **Labels** (`app=web`, `tier=api`) are how objects find each other: Deployments, Services and NetworkPolicies select Pods by label. A typo in a label silently breaks routing.
+- **Namespaces** group resources and scope names, RBAC and quotas; they do **not** isolate network traffic on their own (NetworkPolicy does).
+- **Running** is a Pod *phase*; **Ready** is a *condition*. Only Ready Pods get Service traffic.
+! Running is not Ready.
+
+### Pods & Deployments
+
+## Pod
+> A **Pod** is the smallest thing Kubernetes runs: one or more containers that share a network IP, `localhost` and volumes. Pods are **ephemeral**: if the node dies, a bare Pod is gone for good.
+- Never run a bare Pod in production; wrap it in a **Deployment** (stateless) or **StatefulSet** (stable identity and disk) so a controller recreates it.
+- Sidecar pattern: a helper container in the same Pod (log shipper, proxy) sharing its network and volumes.
+! Pods are cattle: a controller must own them.
+
+## Deployment, ReplicaSet & Rolling Updates
+> A **Deployment** owns a **ReplicaSet**, which keeps the desired number of Pod replicas running. Changing the Pod template starts a **rolling update**: new Pods come up before old ones are drained, so there is no downtime.
+```yaml
+spec:
+  replicas: 3
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }   # one extra Pod at a time, never below 3
+```
+- Old ReplicaSets are kept, so `kubectl rollout undo deployment/api` rolls back in seconds; `rollout status` and `rollout history` show progress.
+- Other strategies: **Recreate** (downtime), blue-green and canary (via two Deployments, a service mesh or Argo Rollouts).
+! maxSurge = how many extra; maxUnavailable = how many missing.
+
+## Safe Rollouts
+```bash
+kubectl config current-context           # right cluster?
+kubectl diff  -n shop -f web.yaml        # preview what will change
+kubectl apply -n shop -f web.yaml
+kubectl rollout status deployment/web -n shop
+kubectl rollout undo   deployment/web -n shop   # if it goes wrong
+```
+- Only a change to the **Pod template** creates a new revision and rollout; changing `replicas` just scales.
+- Re-pushing the same image tag changes nothing in the template: use unique tags or **digests** (`app@sha256:...`).
+- Old and new versions run side by side during a rollout, so database changes must be backward compatible (expand, migrate, then contract).
+- A stalled rollout is **not** rolled back automatically; you undo it or fix forward.
+! Check context, diff, apply, watch, and be ready to undo.
+
+## Requests, Limits & Probes
+> **Requests** reserve CPU and memory and are what the scheduler uses to place a Pod; **limits** cap usage. **Probes** tell Kubernetes when a container is ready and whether it is alive.
+```yaml
+resources:
+  requests: { cpu: 250m, memory: 256Mi }
+  limits:   { memory: 512Mi }            # many teams skip CPU limits to avoid throttling
+readinessProbe: { httpGet: { path: /ready, port: 8080 }, periodSeconds: 5 }
+livenessProbe:  { httpGet: { path: /live,  port: 8080 }, initialDelaySeconds: 20 }
+```
+- Over the **memory** limit: the container is **OOMKilled** (exit 137). Over the **CPU** limit: it is **throttled**, not killed.
+- **Readiness** fails: the Pod is removed from Service traffic. **Liveness** fails repeatedly: the container is restarted. **Startup** probe: holds off the other two until a slow app has started.
+- Keep probes cheap. Never make liveness depend on the database: one DB blip would restart every replica at once.
+- `500m` CPU = half a core. HPA utilisation = usage / request (250m used of 500m requested = 50%).
+! Memory over limit kills; CPU over limit slows.
+
+## Graceful Shutdown & Sizing Numbers
+- On delete, the Pod gets **SIGTERM**, has a **30 s grace period** by default, then **SIGKILL**. Handle SIGTERM: stop accepting work, finish in-flight requests (Spring: `server.shutdown=graceful`).
+- Default cap of about **110 Pods per node** on most clusters.
+- Leave roughly 10 to 15% of node CPU and memory for the kubelet, system daemons and traffic spikes.
+! Catch SIGTERM, or users see errors on every deploy.
+
+## ConfigMap & Secret
+> A **ConfigMap** holds non-secret config; a **Secret** holds sensitive values (base64-encoded, not encrypted by default). Mount them as files or inject as environment variables.
+- Enable encryption at rest for Secrets in etcd, restrict them with RBAC, or use an external store (Vault, AWS Secrets Manager via External Secrets).
+- Keep config out of the image so one image runs in every environment; inject keys as env vars or mounted files, only into containers that need them.
+- Env vars never change in a running Pod; mounted files update after a delay (and the app must re-read them); files mounted with `subPath` never update.
+- Changing a ConfigMap does **not** trigger a rollout: run `kubectl rollout restart deployment/web`, or use versioned names or a checksum annotation in the Pod template.
+! base64 is encoding, not encryption; config changes need a restart.
+
+### Networking
+
+## The Pod Network
+> Every Pod gets its own IP in a **flat network**: any Pod can reach any other Pod without NAT. A **CNI plugin** (Cilium, Calico, AWS VPC CNI) assigns the IPs and routes the packets.
+- Containers in the same Pod talk over `localhost` on different ports.
+- Pod IPs change on every restart, so never hardcode them.
+! Pod IPs are disposable; Services are the stable address.
+
+## Service Types
+> A **Service** gives a changing set of Pods (chosen by **label selector**) one stable virtual IP and DNS name, and load-balances across the ready ones.
+```text
+ClusterIP     internal only; the default for service-to-service calls
+NodePort      opens a port (30000-32767) on every node
+LoadBalancer  provisions a cloud load balancer (costly: one per Service)
+Headless      clusterIP: None; DNS returns Pod IPs (StatefulSets, databases)
+ExternalName  DNS alias to an outside host
+```
+- Traffic path: Service VIP, then **kube-proxy** (iptables / IPVS) or **eBPF** (Cilium) routes it to a ready Pod in the **EndpointSlice**.
+! ClusterIP inside, Ingress or Gateway at the edge.
+
+## DNS with CoreDNS
+- Every Service gets a name: `<service>.<namespace>.svc.cluster.local`. In the same namespace, `http://api` just works; across namespaces use `api.payments`.
+- Default `ndots:5` makes external names (`api.stripe.com`) try several cluster search suffixes first, adding DNS load and latency; use a trailing dot or lower ndots for hot paths.
+- Busy clusters: **NodeLocal DNSCache** to cut CoreDNS latency and load.
+! Service name = DNS name; check DNS before blaming the network.
+
+## Ingress & Gateway API
+> **Ingress** routes external HTTP(S) to Services by host and path, with TLS termination, through one controller (NGINX, Traefik, cloud ALB). The newer **Gateway API** replaces annotation-heavy Ingress with typed, portable route objects.
+```yaml
+rules:
+  - host: shop.example.com
+    http:
+      paths:
+        - { path: /api, pathType: Prefix, backend: { service: { name: api, port: { number: 80 } } } }
+        - { path: /,    pathType: Prefix, backend: { service: { name: web, port: { number: 80 } } } }
+```
+! One edge entry point instead of one cloud load balancer per microservice.
+
+## NetworkPolicy
+> By default every Pod can talk to every Pod. A **NetworkPolicy** restricts that east-west traffic by labels, namespaces and ports.
+- Start with **default-deny** ingress per namespace, then allow only what each service needs (e.g. only `app=api` may reach `app=postgres` on 5432).
+- The CNI must enforce policies; some minimal CNIs silently ignore them.
+! Default deny, then allow explicitly.
+
+### Storage
+
+## Volumes, PVC, PV & StorageClass
+> Container filesystems vanish on restart. For durable data, a **PersistentVolumeClaim** (what the app needs: size, access mode) binds to a **PersistentVolume** (the real disk), which a **StorageClass** provisions dynamically through a **CSI** driver.
+- `emptyDir`: scratch space shared by containers in a Pod, deleted with the Pod.
+- `volumeBindingMode: WaitForFirstConsumer` creates the disk in the zone where the Pod lands (zonal disks can't move zones).
+! PVC = the request, PV = the disk, StorageClass = the factory.
+
+## Access Modes & Reclaim Policy
+```text
+ReadWriteOnce (RWO)   one node read-write; Pods on that node can share   EBS, PD
+ReadWriteOncePod      exactly one Pod read-write (CSI volumes)
+ReadWriteMany (RWX)   many nodes read-write        EFS, Filestore, NFS
+ReadOnlyMany  (ROX)   many nodes read-only         shared static data
+Reclaim Delete        deleting the PVC deletes the cloud disk
+Reclaim Retain        disk survives for manual recovery: use for databases
+```
+! Production databases: Retain plus scheduled VolumeSnapshots.
+
+## StatefulSet
+> A **StatefulSet** gives each Pod a stable name (`db-0`, `db-1`), its own PVC and ordered start and stop. If `db-0` is rescheduled, it reattaches the same volume.
+- Use for databases, Kafka, ZooKeeper; pair with a **headless Service** for per-Pod DNS (`db-0.db`).
+- In interviews, also say: managed databases (RDS, Cloud SQL) are often the better choice than running your own.
+! Deployment = interchangeable Pods; StatefulSet = Pods with names and disks.
+
+### Scaling & Uptime
+
+## Scheduling: Where Pods Land
+> The scheduler places a Pod on a node with enough **requested** (not currently used) CPU and memory that also satisfies its placement rules.
+```text
+nodeSelector         must run on nodes with this label (disktype=ssd)
+node affinity        required or preferred node rules, richer than nodeSelector
+pod (anti-)affinity  near or away from other Pods (spread replicas)
+taint + toleration   a taint repels Pods; a toleration only permits, never attracts
+topologySpread       balance replicas across zones and nodes
+```
+- Pending Pod: `kubectl describe` events name the reason (insufficient CPU, untolerated taint, affinity, unbound PVC).
+! Requests decide placement; taints repel; affinity attracts.
+
+## HPA, VPA & KEDA
+> The **HorizontalPodAutoscaler** changes replica count from CPU, memory or custom metrics (checked every 15 s by default), measured against Pod **requests**.
+```bash
+kubectl autoscale deployment api --cpu-percent=70 --min=2 --max=10
+```
+- Missing CPU requests break HPA: it cannot compute a utilisation ratio.
+- Add a scale-down `stabilizationWindowSeconds` to stop replica flapping.
+- **VPA** recommends or sets requests (run it in `Off` mode first to see real usage). **KEDA** scales on queue depth, Kafka lag or HTTP rate, even to zero.
+! HPA needs requests; KEDA for event-driven scaling.
+
+## Node Autoscaling
+- Pods stuck **Pending** for lack of room trigger the node autoscaler.
+- **Cluster Autoscaler** grows fixed node groups; **Karpenter** launches right-sized on-demand or spot nodes quickly and consolidates underused ones to save cost.
+! HPA adds Pods; Cluster Autoscaler or Karpenter adds nodes for them.
+
+## PodDisruptionBudget & Topology Spread
+- A **PDB** (`minAvailable` or `maxUnavailable`) limits how many replicas voluntary drains (upgrades, scale-down) may evict at once. Without one, a node upgrade can evict every replica together.
+- Never `minAvailable: 100%` or `maxUnavailable: 0`: drains hang forever.
+- `topologySpreadConstraints` (or anti-affinity) spread replicas across zones and nodes; run at least 2 replicas of anything user-facing.
+! PDB protects uptime during maintenance; spread protects it during outages.
+
+### Security
+
+## Identity & RBAC
+- Each Pod runs as a **ServiceAccount**. Give apps that call the Kubernetes API their own account; set `automountServiceAccountToken: false` for apps that don't.
+- **Role + RoleBinding** grant permissions in one namespace; **ClusterRole + ClusterRoleBinding** cluster-wide. Least privilege, no `*` wildcards.
+- Check permissions: `kubectl auth can-i get pods -n shop --as system:serviceaccount:shop:web`.
+! Every workload gets only the API access it needs, often none.
+
+## Hardening Pods
+```yaml
+securityContext:
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: ["ALL"] }
+  seccompProfile: { type: RuntimeDefault }
+```
+- Enforce with **Pod Security Admission** (`restricted` level) per namespace.
+- Images: scan them (Trivy), use trusted registries, pin by digest, sign and verify. Patch images, nodes and the control plane.
+- NetworkPolicy: default-deny ingress **and** egress, then allow web to API, API to DB, and DNS (port 53) or nothing resolves.
+! Non-root, read-only, no extra capabilities, default-deny network.
+
+### Debugging
+
+## Pod States You Must Recognise
+```text
+Pending           no node fits: CPU/memory, taints, node selector, PVC zone
+ImagePullBackOff  wrong image tag, missing registry secret, blocked egress
+CrashLoopBackOff  app starts and exits non-zero: read logs --previous
+OOMKilled (137)   container exceeded its memory limit
+Running, 0/1 Ready  readiness probe failing: no traffic is sent to it
+Exit 143          SIGTERM: a normal graceful stop
+```
+! The reason is almost always in describe events or the previous logs.
+
+## The Triage Loop
+```bash
+kubectl get pods -o wide                           # status, restarts, node
+kubectl describe pod api-7d9f                      # events: scheduling, pulls, probes
+kubectl logs api-7d9f --previous                   # why the last run died
+kubectl get events --sort-by=.lastTimestamp        # cluster-wide timeline
+kubectl top pods                                   # CPU / memory pressure
+kubectl debug -it api-7d9f --image=busybox --target=app   # shell into distroless
+```
+- Events expire after about an hour; ship them to your logging stack.
+- Fix the manifest in Git and redeploy; don't hand-patch live Pods.
+! get, describe, logs --previous, events, top.
+
+## Service Returns 503
+- `kubectl get endpointslices -l kubernetes.io/service-name=api`: empty means the Service selector doesn't match Pod labels, or no Pod is Ready.
+- Check `targetPort` matches the container port; test from inside the cluster (`kubectl run tmp --rm -it --image=curlimages/curl -- curl api:80`) before blaming the Ingress.
+- Walk the request path and find the failing layer: client, Gateway or Ingress (route rules), Service (selector, ports), Ready Pod (logs, events), dependency (its health).
+- Confirm the cluster context and namespace first; use `-c <container>` for multi-container Pods. `kubectl top` needs Metrics Server.
+! 503 from a Service: check endpoints first, then walk the path layer by layer.
+
+### Must-Know Questions
+
+## Kubernetes Questions
+Q*: What is a Pod and why not run Pods directly?
+A: The smallest deployable unit: containers sharing a network and volumes. Bare Pods are not recreated when they die, so you run them through a Deployment or StatefulSet that keeps the desired count.
+Q*: Deployment vs StatefulSet?
+A: A Deployment runs interchangeable stateless Pods; a StatefulSet gives each Pod a stable name, its own persistent volume and ordered start-up, for databases and brokers.
+Q*: What are the Service types?
+A: ClusterIP for internal traffic, NodePort to expose a port on every node, LoadBalancer for a cloud load balancer, and headless Services that return Pod IPs directly.
+Q*: Readiness vs liveness probe?
+A: Readiness decides whether a Pod receives traffic; liveness decides whether the container should be restarted.
+Q*: Requests vs limits?
+A: Requests are reserved and used for scheduling and autoscaling; limits are caps. Exceeding the memory limit gets the container OOMKilled; exceeding the CPU limit throttles it.
+Q*: A Pod is in CrashLoopBackOff. What do you do?
+A: `kubectl logs <pod> --previous` to see why it exited, `describe` for events and the exit code, then check config, secrets, probes and memory limits.
+Q: How does a rolling update achieve zero downtime?
+A: New Pods start and must pass readiness before old ones are removed, controlled by maxSurge and maxUnavailable; graceful SIGTERM handling finishes in-flight requests.
+Q: How does HPA work?
+A: It periodically compares a metric (usually CPU as a percentage of requests) with a target and changes the replica count between min and max.
+Q: What is a PodDisruptionBudget?
+A: A rule that limits how many replicas voluntary disruptions like node drains can take down at once, so upgrades don't cause outages.
+Q: What does each control plane component do?
+A: The API server is the front door, etcd stores cluster state, the scheduler places Pods on nodes, the controller manager runs reconciliation loops, and on each node the kubelet runs the Pods.
+Q: DaemonSet vs Job vs CronJob?
+A: A DaemonSet runs one Pod per node for agents; a Job runs Pods to completion; a CronJob creates Jobs on a schedule.
+Q: You changed a ConfigMap but the app still uses old values. Why?
+A: Env vars are fixed at container start and ConfigMap changes don't trigger a rollout; restart the Deployment or use a versioned ConfigMap name.
+Q: How do you secure workloads in Kubernetes?
+A: Least-privilege RBAC and ServiceAccounts, non-root read-only containers with dropped capabilities, Pod Security Admission, default-deny NetworkPolicies, encrypted Secrets and scanned, pinned images.
+Q: How do Pods find each other?
+A: Through Services and CoreDNS: each Service has a stable DNS name that resolves to a virtual IP, routed to ready Pods.
