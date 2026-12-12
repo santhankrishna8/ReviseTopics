@@ -11,6 +11,7 @@
 ! Clarify, size, sketch, then zoom into the hardest part.
 
 ## Back-of-Envelope Numbers
+> Estimation shows you can size a system. Round aggressively: a day is about **10^5 seconds**, so requests per day divided by 10^5 is roughly QPS.
 ```text
 1 day = 86,400 s (~10^5)     1M req/day ~ 12 QPS       100M req/day ~ 1,200 QPS
 Peak ~ 2-3x average          1 KB x 1M = 1 GB          1 char = 1 byte, 1 int = 4 bytes
@@ -28,6 +29,7 @@ Memory read ~100 ns | SSD ~100 us | same-DC round trip ~0.5 ms | cross-continent
 ! Boxes are easy; the "why" is what gets graded.
 
 ## Spend Your 45 Minutes
+> A system design interview is a conversation you drive. Spend time where the signal is: requirements and the hardest deep dive, not on drawing boxes.
 ```text
 Ask the requirements       ~5 min    what must it do, how many users
 Estimate + API             ~5 min    QPS, storage, the few key calls
@@ -39,12 +41,14 @@ Bottlenecks + wrap-up      ~5 min    what breaks first and the fix
 ! Most of the score is in the deep dive: get there by minute 20.
 
 ## Start Simple, Scale on Evidence
+> Begin with the simplest design that works, then scale the part that is **measured** to be the bottleneck. Over-engineering is a common failure.
 - **Vertical** scaling (a bigger machine) is easy but hits a ceiling; **horizontal** (more machines) has no ceiling but needs stateless servers and a load balancer.
 - When the database is the bottleneck, in order: **cache** popular reads, add **read replicas**, then **shard** (split data across databases). SQL for related, transactional data; NoSQL for huge, simple-access data.
 - Sharding and microservices on day one are a classic mistake: start with one service and one database, then scale the part the numbers say is hot.
 ! Scale the bottleneck you can measure, not the one you imagine.
 
 ## Name the Trade-off
+> Every choice gives something up. Say it out loud: "I choose X for Y, at the cost of Z." That sentence is what interviewers listen for.
 - **Consistency vs availability** (when the network partitions): a bank picks consistent, a social feed picks available.
 - **Latency vs throughput:** time for one request vs requests per second; batching raises throughput but adds latency.
 - **Speed vs cost:** more servers, replicas and caches are faster but cost more.
@@ -52,6 +56,7 @@ Bottlenecks + wrap-up      ~5 min    what breaks first and the fix
 ! Chose, because, gave up: three parts to every decision.
 
 ## An 8-Week Study Plan
+> A sequence for building design skills from fundamentals to full designs with practice interviews.
 ```text
 Week 1     basics: client-server, HTTP, DNS, latency numbers (skip if known)
 Weeks 2-3  building blocks: load balancer, cache, DB, queue, CDN
@@ -101,6 +106,7 @@ Weeks 7-8  practice: 2-3 timed problems a week, drawn on paper
 ! Anything slow or retryable goes behind a queue.
 
 ## CDN, Object Storage, Search
+> Three building blocks for read-heavy products: a **CDN** for static content near users, **object storage** for big files, a **search index** for text queries.
 - **CDN** caches static files near users. **Object storage** (S3) for images and video, with the URL in the DB. **Elasticsearch** for full-text search, fed from the DB via events.
 ! Never store blobs in the relational DB.
 
@@ -118,19 +124,176 @@ Weeks 7-8  practice: 2-3 timed problems a week, drawn on paper
 ### Classic Designs
 
 ## URL Shortener
+> Map a short key to a long URL and redirect fast. A read-heavy key-value problem; the interesting parts are **key generation** and **caching**.
 - Generate a unique 7-char **base62** key (counter/ID service or hash + collision check), store `key -> longUrl`.
 - Read-heavy: cache hot keys; **301/302** redirect; key-value store; analytics async via queue.
 ! 62^7 is about 3.5 trillion keys.
 
 ## News Feed / Twitter
+> Show each user a feed of posts from people they follow. The core decision is **fan-out on write versus on read**.
 - **Fan-out on write** (push to followers' feeds, fast reads) vs **on read** (pull, cheap writes). **Hybrid**: push for normal users, pull for celebrities.
 - Feeds in Redis lists, posts in a sharded DB, media in object storage + CDN.
 ! Celebrities break fan-out on write.
 
 ## Chat / Notification System
+> Deliver messages in real time with ordering and offline support: persistent connections, per-chat ordering and push for offline users.
 - **WebSockets** for live delivery; presence in Redis; messages persisted by (chat_id, time); offline users get push (APNs/FCM) via a queue.
 - Ordering per conversation with a sequence number; ack + retry for reliability.
 ! Persistent connection + per-chat ordering.
+
+### Design Walk-throughs
+
+## Walk-through: URL Shortener
+> **Requirements:** create a short link, redirect fast, optional custom alias and expiry, basic analytics. **Read-heavy** (about 100 reads per write), highly available, links must not collide.
+- **Estimate:** 100M new links a month is about 40 writes/s and about 4,000 reads/s. Five years is 6 billion links times about 0.5 KB, about 3 TB (a KV store handles it; shard by key).
+- **API:** `POST /links {url, alias?, ttl?}` returns the short URL. `GET /{key}` returns **301/302** to the long URL.
+- **Key generation:** a **7-character base62** key gives 62^7, about 3.5 trillion. Options: (1) **counter** converted to base62, with each app server leasing a **range** of ids to avoid a central bottleneck, (2) **random key** with a uniqueness check and retry, (3) hash of the URL with collision handling (same URL gives same key).
+- **Storage:** key-value (DynamoDB, Cassandra) or SQL sharded by key hash. Index only the key.
+- **Read path:** CDN or **Redis** cache for hot keys (about 20% of keys serve 80% of traffic), then the DB.
+- **Redirect code:** **301** is cached by browsers (less load, but you lose analytics); **302** goes through you every time, so analytics and expiry work.
+- **Analytics:** emit a click event to **Kafka** and aggregate asynchronously, never on the redirect path.
+- **Abuse:** rate-limit creation, scan targets for malware, allow link takedown.
+? How do you avoid collisions across many servers? → Give each server a pre-allocated id range (or use a ticket service), so ids never overlap, then base62-encode them. With random keys, use a unique constraint and retry on conflict.
+? Can keys be guessable? → Sequential ids are enumerable. If privacy matters, shuffle or encrypt the counter (format-preserving) or use random keys.
+! Counter ranges + base62, cache hot keys, 302 for analytics.
+
+## Walk-through: News Feed
+> **Requirements:** post content, follow users, see a ranked feed of followed users' posts, low read latency. **Read-heavy**; eventual consistency is fine (a post may appear a few seconds late).
+- **Data:** users, **follow graph** (who follows whom), posts (sharded by post or user id), media in **object storage + CDN**.
+- **Fan-out on write (push):** when a user posts, a worker copies the post id into every follower's **feed list** (Redis sorted set, capped to about 800). Reads are one cheap lookup. Cost: a post by someone with 10M followers is 10M writes.
+- **Fan-out on read (pull):** compute the feed at read time by merging recent posts of the people you follow. Cheap writes, expensive reads.
+- **Hybrid (the answer):** push for normal users, **pull for celebrities**, merge both at read time.
+- **Flow:** post service stores the post, publishes to **Kafka**, fan-out workers update feeds asynchronously; the feed service reads the id list, **hydrates** posts from cache or DB, applies ranking and returns a page.
+- **Pagination:** a **cursor** (last post id or score), not offsets, so new posts do not shift pages.
+- **Ranking:** chronological first; then a ranking model using recency, affinity and engagement.
+? What happens when a user follows or unfollows? → Backfill recent posts into the feed on follow (or merge at read time); on unfollow filter at read time and lazily clean.
+? How do you handle a celebrity post going viral? → Do not fan out; followers pull it on read from a cache. Cache the hot post and its counters, and batch like counts.
+! Push for most, pull for celebrities, merge at read.
+
+## Walk-through: Chat System
+> **Requirements:** 1:1 and group messages in real time, delivery and read receipts, offline delivery, history, presence. **Low latency** and **no lost messages**; ordering matters within a conversation.
+- **Connections:** clients keep a **WebSocket** to a **gateway** server (stateful). A **Redis** map `userId -> gateway` tells the chat service where to push.
+- **Send path:** client to gateway to chat service, which **persists first**, then looks up the recipient's gateway and pushes. If offline, store and send a **push notification** (FCM/APNs).
+- **Storage:** write-heavy, time-ordered: **Cassandra/HBase** keyed by `(chat_id, message_id)`, with time-sortable ids (Snowflake/ULID) for **per-chat ordering**. Recent chats cached.
+- **Reliability:** ack from server (sent), recipient device (delivered) and read; client retries with a **client message id** so the server dedupes.
+- **Groups:** small groups fan out per member; huge channels use pull or topic fan-out.
+- **Presence:** heartbeats refresh a Redis key with a TTL; expiry means offline.
+- **Multi-device:** each device keeps a cursor (last message id) and syncs from it. Media goes through object storage with a message reference.
+? How do you guarantee ordering? → Per conversation: assign a monotonically increasing sequence number or time-sortable id on the server, and clients order by it. Global ordering is not needed.
+? What if a gateway crashes? → Clients reconnect to another gateway; messages are already persisted, so on reconnect they sync from their last cursor.
+! Persist first, then push; per-chat ordering; sync by cursor.
+
+## Walk-through: Notification System
+> **Requirements:** send push, email, SMS and in-app messages triggered by events, respecting user preferences, at high volume, without duplicates or lost important messages.
+- **Flow:** services publish events to **Kafka** to the **notification service**, which checks **preferences and opt-outs**, **dedupes**, **rate-limits** per user, renders a **template**, and enqueues to a **per-channel queue** (push, email, SMS).
+- **Workers** call providers (FCM/APNs, SES, Twilio) with **retry + exponential backoff** and a **dead-letter queue**. Providers are slow and fail, so the queue isolates them.
+- **Priority:** separate queues for urgent (OTP, security) and bulk (marketing) so campaigns never delay OTPs.
+- **Idempotency:** a `notificationId` per event, stored when sent, so retries do not double-send.
+- **Tracking:** delivery receipts and webhooks update status; analytics on opens and clicks.
+- **Scheduling and digests:** delayed jobs and batching to avoid spamming; honour time zones and quiet hours.
+? How do you avoid sending the same notification twice? → An idempotency key per logical notification checked before sending, plus at-least-once delivery from the queue with idempotent workers.
+? Provider is down. Now what? → Retry with backoff, fail over to a secondary provider, park in a DLQ, and keep other channels flowing.
+! Queue per channel, priorities apart, idempotent sends.
+
+## Walk-through: Distributed Rate Limiter
+> **Requirements:** limit requests per user, API key or IP across many servers, low overhead, accurate enough, with clear responses (**429** + `Retry-After`).
+- **Where:** at the **API gateway** (or a sidecar), before the request reaches services.
+- **Algorithm:** **token bucket** (allows bursts) or **sliding window counter** (smooth). Fixed windows allow a double burst at the window edge.
+- **Shared state:** **Redis** with an atomic **Lua script** so check-and-decrement is one operation across servers.
+```text
+key = rl:{apiKey}:{route}      bucket = { tokens, lastRefill }
+on request: refill = elapsed * rate; tokens = min(cap, tokens + refill); if tokens >= 1 { tokens--; allow } else { 429 }
+```
+- **Failure mode:** if Redis is down, **fail open** (availability) for normal APIs, **fail closed** for security-critical ones.
+- **Scale:** shard keys by user; use local counters with periodic sync for very hot keys; rules stored in config and hot-reloaded.
+- **Response headers:** `RateLimit-Remaining`, `Retry-After`. Clients should back off with jitter.
+? Why a Lua script? → A read-then-write from several servers is a race (two requests both see one token). A Lua script runs atomically inside Redis.
+? Per-user versus per-IP limits? → Authenticated user or key where possible (precise); IP for anonymous traffic (shared NATs mean false positives). Often layer both.
+! Token bucket in Redis with Lua; decide fail-open or closed.
+
+## Walk-through: File Storage & Sync (Dropbox)
+> **Requirements:** upload, download and sync files across devices, versions, sharing, large files, resumable uploads, sync conflicts handled.
+- **Chunking:** split files into about 4 MB **chunks**, hash each (SHA-256). Upload only chunks the server does not have (**dedupe**), and sync **only changed chunks** (delta sync).
+- **Upload:** the client asks the metadata service for **presigned URLs** and uploads chunks **directly to object storage (S3)**, so app servers do not carry file bytes. Uploads are **resumable** per chunk.
+- **Metadata service:** SQL database with files, folders, versions and the ordered chunk list, plus ACLs for sharing.
+- **Sync:** each device keeps a cursor; a **change feed** (long poll or WebSocket) notifies devices of new versions; they fetch the missing chunks.
+- **Conflicts:** two edits to the same base version: keep both ("conflicted copy") or last-writer-wins by policy.
+- **Storage tiers:** hot data on standard storage, old versions and cold files on cheaper tiers; garbage-collect unreferenced chunks.
+? Why not upload through the API servers? → They would become the bandwidth bottleneck. Presigned URLs let clients talk to object storage directly while the API only authorises and records metadata.
+! Chunk, hash, dedupe, upload direct, sync by cursor.
+
+## Walk-through: Ride Hailing (Uber)
+> **Requirements:** riders request a ride, nearby drivers are matched, live tracking, ETA and price, trip lifecycle. **Real-time location** at high write volume, with matching that never double-assigns a driver.
+- **Location updates:** drivers send their position every few seconds over WebSocket or gRPC to a **location service**, which keeps the latest position in an **in-memory geo index** (Redis GEO, **geohash** or **H3** cells) with a TTL.
+- **Find nearby:** map the rider's position to a cell and query it **plus neighbouring cells**; rank candidates by **ETA** (routing service), not straight distance.
+- **Matching:** offer to the best driver with a timeout; on accept, atomically mark the driver busy (**conditional update or lock**) so two riders cannot get the same driver.
+- **Trip state machine:** `REQUESTED, MATCHED, ARRIVED, STARTED, COMPLETED/CANCELLED`, persisted in a database with events published to Kafka (billing, notifications, analytics).
+- **Pricing:** fare estimate from distance and time; **surge** computed per cell from supply and demand.
+- **Scale:** shard by city or region; location data is ephemeral and tolerant of loss; trip data is durable.
+? Geohash versus quadtree? → Geohash maps locations to string prefixes (easy to index, edge cases at cell borders so query neighbours). A quadtree adapts to density (finer cells in busy areas) but is more complex to distribute. H3 (hexagons) gives uniform neighbour distances.
+! Geo index for drivers, ETA ranking, atomic driver assignment.
+
+## Walk-through: Web Crawler
+> **Requirements:** crawl billions of pages politely, avoid duplicates, be robust to bad servers and traps, and keep content fresh.
+- **Components:** **seed URLs** to the **URL frontier** to **fetchers** to **parser** to extracted links back to the frontier; pages saved to object storage for indexing.
+- **Frontier:** priority queues (importance, freshness) plus **per-host queues** so you can enforce **politeness** (delay between hits to one site) and respect **robots.txt**.
+- **Deduplication:** normalise URLs, check a **Bloom filter or hash set** of seen URLs, and detect duplicate **content** with a content hash or **SimHash**.
+- **Distribution:** hash the hostname to assign it to a worker, so politeness stays local; cache DNS lookups.
+- **Robustness:** timeouts, retries with backoff, limit depth and per-site pages to escape **spider traps**.
+- **Freshness:** recrawl by change frequency, using conditional requests (`If-Modified-Since`).
+? Why per-host queues? → To avoid hammering a single site and getting blocked. Each host gets a controlled rate, while the crawler stays parallel across hosts.
+! Frontier with politeness, dedupe with Bloom filters, hash by host.
+
+## Walk-through: Typeahead / Autocomplete
+> **Requirements:** suggest the top completions for a prefix in under about 100 ms, as the user types, with trending and personalised options.
+- **Data structure:** a **trie** with the **top-k suggestions precomputed at every node**, or a key-value map `prefix -> [top 5]`. Lookups are one read.
+- **Build offline:** aggregate query logs (counts per query) periodically (hourly or daily), build the trie or map, and **swap it in**. Add a small near-real-time layer for trending terms.
+- **Serving:** cache responses by prefix (CDN, browser, Redis), **debounce** keystrokes on the client, shard the data by prefix range.
+- **Ranking:** frequency, recency, location and the user's history; filter offensive or banned terms.
+- **Scale:** read-heavy and cache-friendly; updates are batch, so the system stays simple.
+? Why precompute top-k instead of walking the subtree? → Walking all completions under a short prefix is far too slow. Storing the best few at each node turns the query into a constant-time lookup.
+! Trie with top-k at each node, built offline, cached by prefix.
+
+## Walk-through: Video Streaming (YouTube / Netflix)
+> **Requirements:** upload and watch video on any device and network, instant start, minimal buffering, global audience.
+- **Upload path:** chunked upload to **object storage**, then a **queue** triggers **transcoding workers** that produce many **renditions** (240p to 4K, different codecs and bitrates) split into **2 to 10 second segments** with a **manifest** (**HLS / DASH**), plus thumbnails.
+- **Playback:** the player downloads the manifest then segments from the **CDN**, choosing the rendition from measured bandwidth (**adaptive bitrate**), switching up and down per segment.
+- **CDN:** edge caches near viewers; popular titles are pre-positioned at the edge; the long tail is fetched from origin on demand.
+- **Metadata** (titles, owners, permissions) in a database; search and recommendations are separate services. **View counts** are approximate and aggregated asynchronously.
+- **Cost:** storage and egress dominate; use tiered storage and efficient codecs.
+? Why split video into small segments? → The player can start after the first segment, switch quality mid-stream, resume anywhere and fetch from CDNs with ordinary HTTP caching.
+! Transcode to renditions, segment, serve from CDN, adapt bitrate.
+
+## Walk-through: E-commerce Checkout & Payments
+> **Requirements:** place an order, reserve stock, take payment, never charge twice, never oversell, recover cleanly from failures.
+- **Flow:** cart to **order (PENDING)** to **reserve inventory** (with an expiry) to **payment intent** (idempotency key) to payment provider to **webhook** confirms to order **CONFIRMED** to fulfilment event.
+- **Idempotency:** the client sends an **idempotency key** per attempt; the server stores the result so a retry returns the same outcome instead of charging again.
+- **Consistency across services:** a **saga**: if payment fails, **release the stock**; if shipping fails after payment, **refund**. Use the **outbox** so state changes and events commit together.
+- **Inventory:** conditional decrement (`UPDATE ... WHERE stock >= qty`) or a reservation table; hold with a TTL so abandoned carts return stock.
+- **Money:** store amounts as integer minor units; keep an append-only **ledger**; **reconcile** daily against the provider's report.
+- **Security:** never trust client-sent prices; tokenise cards through the provider (keeps you out of PCI scope).
+? Webhook arrives twice or out of order, what then? → Handle idempotently by event id and apply only forward state transitions, ignoring older or duplicate events.
+! Idempotency key, saga with compensation, reserve with expiry.
+
+## Walk-through: Distributed Key-Value Store (Dynamo style)
+> **Goal:** a highly available, horizontally scalable key-value store with tunable consistency. The design questions are **partitioning, replication, conflicts and failures**.
+- **Partitioning:** **consistent hashing** with **virtual nodes**, so adding or removing a node moves only a small slice of the keys.
+- **Replication:** each key is stored on **N** successive nodes. **Quorum:** with **R + W > N** reads see the latest write (for N=3, R=2, W=2).
+- **Availability under failure:** **sloppy quorum + hinted handoff** (another node holds writes for a down node), **read repair** and **anti-entropy** with **Merkle trees** to fix divergence.
+- **Conflicts:** **vector clocks** (let the client merge) or **last-write-wins** (simple, can lose writes).
+- **Membership:** **gossip protocol** spreads who is alive; no single master.
+- **Storage engine:** **LSM tree**: write to a **WAL** and a memtable, flush to **SSTables**, compact in the background. Fast writes, bloom filters speed up reads.
+? Consistency versus availability knobs? → Lower R or W for speed and availability; raise them (R + W > N) for consistency. W = N makes writes strict but unavailable if any replica is down.
+! Consistent hashing, N/R/W quorum, hinted handoff, LSM tree.
+
+## Walk-through: Real-time Analytics & Top-K
+> **Requirements:** ingest millions of events, show live counts and trending items (top K per window) with small delay, with historical queries too.
+- **Pipeline:** producers to **Kafka** to a **stream processor** (Flink, Kafka Streams) doing **windowed aggregation** (tumbling or sliding windows) to a serving store: **Redis** for live leaderboards, an **OLAP** database (ClickHouse, Druid) for ad-hoc queries.
+- **Top-K at scale:** exact counts per key then a heap, or **count-min sketch + heap** for approximate counting in fixed memory. Partition by key so each partition counts locally, then merge partial top-Ks.
+- **Late and duplicate events:** **event time with watermarks** to handle lateness; dedupe by event id; checkpoint state for exactly-once results.
+- **Architecture styles:** **Lambda** (batch for accuracy plus streaming for speed) versus **Kappa** (a single streaming path, reprocessing by replaying the log).
+? Exact or approximate counts? → Exact when money or billing is involved. Approximate (HyperLogLog, count-min sketch) for trends, uniques and dashboards, where a small error is fine and memory is tiny.
+! Kafka then windowed stream processing then OLAP; approximate structures for scale.
 
 ### Low-Level Design: SOLID
 
@@ -143,6 +306,7 @@ Weeks 7-8  practice: 2-3 timed problems a week, drawn on paper
 ! SOLID = fewer reasons to touch old code.
 
 ## Layered vs Clean vs Hexagonal
+> Architectures differ in **which way dependencies point**. Clean and hexagonal keep the domain free of frameworks and databases.
 - **Layered:** controller -> service -> repository -> DB; simple, but the domain depends on the DB. **Hexagonal (ports and adapters) / Clean:** the domain sits in the centre; DB, web and queues are adapters behind interfaces, so dependencies point inward.
 - Benefit: swap infrastructure and test the domain without a DB.
 ! Dependencies point toward the domain.
@@ -150,6 +314,7 @@ Weeks 7-8  practice: 2-3 timed problems a week, drawn on paper
 ### Design Patterns
 
 ## Creational: Singleton, Factory, Builder
+> Creational patterns control **how objects are created**: one instance (Singleton), choose a class (Factory), assemble step by step (Builder).
 ```java
 class Config { private static final Config I = new Config(); private Config() {} static Config get() { return I; } }   // Singleton (or enum)
 Shape s = ShapeFactory.of("circle");                                  // Factory: hides which class is created
@@ -159,10 +324,12 @@ Pizza p = new Pizza.Builder().size(12).cheese().build();            // Builder: 
 ! Factory chooses the type, Builder assembles the parts.
 
 ## Structural: Adapter, Decorator, Facade, Proxy, Composite
+> Structural patterns control **how objects fit together**: adapt interfaces, wrap to add behaviour, simplify a subsystem, control access, treat trees uniformly.
 - **Adapter:** make an incompatible interface fit (legacy API wrapper). **Decorator:** add behaviour by wrapping (`new BufferedReader(new FileReader(..))`). **Facade:** one simple entry to a complex subsystem. **Proxy:** stand-in that controls access (lazy load, cache, auth; Spring AOP). **Composite:** treat a tree of objects like one (folders and files).
 ! Adapter changes the interface, Decorator adds behaviour, Proxy controls access.
 
 ## Behavioural: Strategy, Observer, Command, State, Template
+> Behavioural patterns control **how objects interact**: swap algorithms (Strategy), notify listeners (Observer), wrap requests (Command), change behaviour by state (State).
 ```java
 interface Discount { double apply(double p); }
 class Checkout { Discount d; double total(double p) { return d.apply(p); } }     // Strategy: swap algorithms at runtime
@@ -172,6 +339,7 @@ subject.subscribe(e -> notifyUser(e));                                          
 ! Many `if/else` on a type means Strategy or State.
 
 ## LLD Interview Approach
+> Low-level design is about **clean classes and relationships**, not infrastructure: clarify, list entities, define interfaces, apply patterns only where they pay off.
 - Clarify requirements, list entities and relationships, define interfaces, apply patterns only where they pay, handle concurrency, then code the core flow (parking lot, elevator, ATM, BookMyShow, LRU cache).
 - **Seat booking concurrency:** hold a seat with a TTL, lock the row (`SELECT ... FOR UPDATE`) or use optimistic versioning, confirm on payment, release on timeout.
 ! Entities first, patterns second.
@@ -179,15 +347,18 @@ subject.subscribe(e -> notifyUser(e));                                          
 ### More System Design Concepts
 
 ## PACELC, Consistency Models & Strangler Fig
+> Beyond CAP: trade **latency against consistency** even when nothing is broken, know the consistency models, and migrate monoliths gradually with the strangler fig.
 - **PACELC:** if Partitioned choose A or C; Else (normal operation) choose Latency or Consistency. Dynamo-style: PA/EL; banking DB: PC/EC.
 - Consistency levels: strong, **eventual**, read-your-writes, causal. **Strangler fig:** migrate a monolith by routing features one at a time to new services behind a facade.
 ! Even without partitions you trade latency for consistency.
 
 ## Distributed Patterns
+> The patterns that make multi-service systems reliable: **saga**, **outbox**, **circuit breaker**, **bulkhead**, idempotency and retries with backoff.
 - **Saga:** a chain of local transactions with compensating actions. **Outbox:** write the event in the same DB transaction, then publish it. **CQRS:** separate read and write models. **Event sourcing:** store events, derive state. **Idempotency keys:** make retries safe. **Two-phase commit:** strong but blocking, rarely used.
 ! Saga for cross-service workflows; outbox for reliable events.
 
 ## Counting, Unique IDs & Probabilistic Structures
+> Building blocks you reach for at scale: **unique ID generation**, and **Bloom filters, HyperLogLog and count-min sketch** for approximate answers in tiny memory.
 - **Unique IDs:** UUID, DB sequence, **Snowflake** (time + machine + sequence, sortable). **Bloom filter:** "definitely not present" membership; **HyperLogLog:** approximate distinct counts; **Count-Min Sketch:** frequencies.
 - **Consistent hashing:** hash ring plus virtual nodes, so adding a node moves only about 1/N of the keys.
 ! Approximate answers use a fraction of the memory.

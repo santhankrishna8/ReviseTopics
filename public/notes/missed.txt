@@ -162,6 +162,7 @@ System.out.println(seen.size());                                    // 5
 ! Need "unique"? Reach for a Set.
 
 ## Character Frequency & First Non-Repeated
+> Count every character in one pass with a `LinkedHashMap`, then return the first with count 1.
 ```java
 String s = "programming";
 Map<Character, Long> freq = s.chars().mapToObj(c -> (char) c)
@@ -174,6 +175,7 @@ Character firstUnique = freq.entrySet().stream()
 - `chars()` gives an `IntStream`; `mapToObj(c -> (char) c)` turns it into `Character`s.
 
 ## Second Highest, Duplicates, Sort a Map
+> Three staples: second highest with `distinct().sorted().skip(1)`, duplicates with a `HashSet`, and sorting a map by value through its entries.
 ```java
 List<Integer> nums = List.of(5, 9, 3, 9, 7, 5);
 
@@ -192,6 +194,7 @@ marks.entrySet().stream()
 ### Asked: SQL
 
 ## Second Highest & Nth Highest Salary
+> Second highest: subquery on the max. Nth highest: `DENSE_RANK()` with a filter, which also handles ties.
 ```sql
 -- second highest
 SELECT MAX(salary) FROM employee
@@ -207,6 +210,7 @@ WHERE rnk = 3;
 ! Say "DENSE_RANK so ties don't skip a rank" before you write it.
 
 ## Duplicates: Find and Delete
+> Group and filter for duplicates, and number rows with `ROW_NUMBER()` to delete all but one.
 ```sql
 -- find duplicate emails
 SELECT email, COUNT(*) AS cnt
@@ -225,6 +229,7 @@ WHERE e1.email = e2.email AND e1.id > e2.id;
 ! GROUP BY the column, HAVING COUNT(*) > 1.
 
 ## Per Department: Count, Highest Paid, Empty Departments
+> Use `LEFT JOIN` for empty groups, `GROUP BY` for counts and a window function for the top earner per group.
 ```sql
 -- employees per department
 SELECT d.name, COUNT(e.id) AS employees
@@ -252,6 +257,7 @@ WHERE e.salary > m.salary;
 - `COUNT(e.id)` not `COUNT(*)` with a LEFT JOIN, so empty departments show 0, not 1.
 
 ## SQL Basics They Ask First
+> The opening SQL round: `WHERE` vs `HAVING`, join types, `DELETE` vs `TRUNCATE` vs `DROP`, keys and constraints.
 - **WHERE vs HAVING:** `WHERE` filters **rows** before grouping; `HAVING` filters **groups** after `GROUP BY` (and can use `COUNT`, `SUM`).
 - **Joins:** `INNER` = only matching rows; `LEFT` = all left rows + matches (NULLs where none); `RIGHT` = the reverse; `FULL` = everything; `CROSS` = every combination; **self join** = a table joined to itself.
 - **DELETE vs TRUNCATE vs DROP:** `DELETE` removes chosen rows (WHERE, can roll back, fires triggers); `TRUNCATE` empties the table fast (no WHERE, resets identity); `DROP` removes the table itself.
@@ -298,6 +304,7 @@ public class OrderService {
 ! You don't build the car parts yourself; the factory hands them to you.
 
 ## Annotations They Always Ask
+> The Spring annotations that come up in every interview, with the one-line difference between look-alikes.
 - **`@Component`** = generic bean. **`@Service`** = business logic. **`@Repository`** = data access (also translates DB exceptions). **`@Controller`** = web MVC returning views.
 - **`@RestController`** = `@Controller` + `@ResponseBody`: return values are written as JSON.
 - **`@Component` vs `@Bean`:** `@Component` goes on **your own class** (found by scanning); `@Bean` goes on a **method** in a `@Configuration` class, for third-party objects you cannot annotate.
@@ -307,6 +314,7 @@ public class OrderService {
 - **Bean scopes:** `singleton` (default, one per container), `prototype` (new each time), `request`, `session`.
 
 ## Exception Handling & Profiles
+> Handle errors in one place with `@RestControllerAdvice`, and switch configuration per environment with profiles.
 ```java
 @RestControllerAdvice                                   // one place for all controller errors
 public class GlobalErrors {

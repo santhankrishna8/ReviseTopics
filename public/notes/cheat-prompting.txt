@@ -80,6 +80,7 @@ Answer: Your order has shipped.
 ! Think, act, look, repeat, with a step cap.
 
 ## Which Technique When
+> Pick the lightest technique that works: clear instructions first, then examples, then reasoning steps, then tools or fine-tuning.
 | Problem | Reach for |
 |---|---|
 | Consistent format, classify, extract | Few-shot + structured output |
@@ -133,6 +134,7 @@ user question → model returns tool_calls → your code runs the function
 ! First token fast, the rest as it comes.
 
 ## Request Parameters That Matter
+> A few settings change behaviour: **temperature** (randomness), **max tokens**, **stop sequences**, **top-p** and **seed** for repeatability.
 - **`max_completion_tokens`** (older `max_tokens`) caps output and cost. Reasoning models count hidden reasoning tokens in it.
 - **`finish_reason`**: `stop` (done), `length` (cut off: raise the limit or ask for shorter), `tool_calls`, `content_filter`.
 - **`stop`** sequences end generation early. **`seed`** gives best-effort repeatability. **Frequency/presence penalties** reduce repetition.
@@ -151,6 +153,7 @@ user question → model returns tool_calls → your code runs the function
 ! Back off exponentially, randomise, give up on 4xx.
 
 ## Controlling Cost and Latency
+> Cost and latency scale with tokens. Cut both with shorter prompts, **prompt caching**, smaller models, streaming and batching.
 - **Fewer tokens**: shorter prompts, trimmed history, retrieve instead of pasting, cap output.
 - **Smaller model** for easy tasks, bigger or reasoning model only where it pays. A **router** or cascade picks per request.
 - **Prompt caching** for a repeated prefix; **response caching** for repeated questions; **batching** for offline jobs.
@@ -166,6 +169,7 @@ user question → model returns tool_calls → your code runs the function
 ! Same beginning, cheaper bill.
 
 ## Choosing a Model
+> Choose the cheapest model that **passes your evals**; use bigger models for hard reasoning and smaller ones for routine steps.
 | Need | Pick |
 |---|---|
 | High volume, simple tasks (classify, extract) | Small, fast model |
@@ -179,6 +183,7 @@ user question → model returns tool_calls → your code runs the function
 ### Safety and Trust
 
 ## Reducing Hallucinations in an App
+> Ground the model in retrieved sources, require citations, allow "I don't know", lower temperature and **verify outputs** programmatically.
 - **Ground** answers in retrieved documents (RAG) and tell the model to answer **only from the context**.
 - Require **citations** and verify they exist. Add an explicit "**not found / I don't know**" path.
 - Lower temperature; use structured output and validate against databases or tools; run a second-pass fact check for high-risk answers.
@@ -197,6 +202,7 @@ user question → model returns tool_calls → your code runs the function
 ! Never let untrusted text control a tool with real power.
 
 ## Jailbreaks and Guardrails
+> Assume users will try to bypass instructions. Layer defences: input checks, output checks, least-privilege tools and monitoring.
 - A **jailbreak** tricks the model into breaking its safety rules (role-play, encoding tricks, multi-turn pressure).
 - **Guardrails**: input filters, output filters and moderation, a policy check by a second model, structured outputs, rate limits per user.
 - **PII**: mask or avoid sending personal data, set retention rules, and log carefully.
@@ -213,6 +219,7 @@ user question → model returns tool_calls → your code runs the function
 ! Curate the window like it is expensive, because it is.
 
 ## Context Failure Modes
+> Long context fails in specific ways: **lost in the middle**, distraction, poisoning and conflicting instructions. Put key information first and last.
 | Failure | What happens | Fix |
 |---|---|---|
 | Poisoning | A wrong fact enters context and keeps being reused | Validate before storing, prune |
@@ -222,6 +229,7 @@ user question → model returns tool_calls → your code runs the function
 | Lost in the middle | Facts in the middle are ignored | Key facts first or last |
 
 ## Conversation Memory Patterns
+> Keep a chat within the window by trimming, **summarising** older turns, or storing facts externally and retrieving them.
 - **Sliding window**: last N turns. Simple, forgets early facts.
 - **Summary memory**: a running summary plus recent turns. Cheap, can lose detail.
 - **Retrieval memory**: store facts or past turns in a vector store, fetch relevant ones per question.
@@ -229,6 +237,7 @@ user question → model returns tool_calls → your code runs the function
 ! Combine them: recent turns + summary + retrieved facts.
 
 ## Prompts as Versioned Code
+> Treat prompts like code: store in version control, test with evals, review changes and roll out gradually.
 - Store prompts in files or a registry with **version, owner and a changelog**; never edit a live prompt by hand.
 - Every change is tested against the **eval set** and rolled out gradually; keep the previous version to roll back.
 - **Automatic prompt optimisation** (DSPy and similar) tunes prompts against a metric, but it still needs a good dataset and metric.
@@ -254,6 +263,7 @@ user question → model returns tool_calls → your code runs the function
 ! Retrieve, ground, cite, refuse when unsure, measure both halves.
 
 ## How to Answer an LLM Interview Question
+> A structure for any LLM question: state the idea simply, give a concrete example, name the trade-off and say how you would measure it.
 - **One sentence** that defines it in plain words. Then **how it works** in two or three points.
 - Then a **trade-off or failure mode** (cost, latency, safety), and a **concrete example** from something you built.
 - If you do not know a detail, say what you would test: "I would check it against an eval set."

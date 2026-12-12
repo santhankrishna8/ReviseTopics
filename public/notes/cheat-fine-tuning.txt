@@ -28,6 +28,7 @@
 ! Cheapest, most reversible first.
 
 ## Why Fine-Tuning Is a Poor Way to Add Knowledge
+> Fine-tuning changes **behaviour and style**, not reliable facts. For knowledge use retrieval, which is updatable, citable and permissioned.
 - Training nudges weights; facts are stored **diffusely**, so the model recalls them unreliably and still **hallucinates** around them.
 - You cannot cite a source, cannot **delete** a fact (privacy, GDPR), and cannot apply **per-user permissions**.
 - Knowledge goes stale: every update needs another training run. RAG only needs a re-index.
@@ -36,6 +37,7 @@
 ! Fine-tuning changes how it talks, not what it reliably knows.
 
 ## Good Reasons to Fine-Tune
+> Fine-tune when prompting and RAG are not enough: consistent **format or tone**, a narrow task done cheaply with a small model, or specialised behaviour.
 - A **consistent format or tone** that prompts cannot hold across thousands of cases.
 - **Shorter prompts** at huge volume: bake the instructions and few-shot examples into the weights.
 - A **small model matching a large one** on a narrow task (lower latency and cost), via distillation.
@@ -103,6 +105,7 @@ parameters trained: r × (d + k)  instead of  d × k
 ! Train on exactly what you will send in production.
 
 ## How Much Data and What Quality
+> Hundreds to a few thousand **high-quality, consistent** examples beat a large noisy set. Quality and coverage matter more than volume.
 - **Quality beats quantity.** A few hundred clean, consistent examples often beat thousands of noisy ones. Start with **50 to 100**, then grow to **500 to a few thousand** if needed.
 - **Rules**: examples must be **correct, consistent** (same style every time), **diverse** (cover real inputs and edge cases), and **deduplicated**.
 - Include **hard cases and refusals** you want, plus a share of "normal" tasks to avoid forgetting.
@@ -118,6 +121,7 @@ parameters trained: r × (d + k)  instead of  d × k
 ! Let the expert write the textbook, train the student on it.
 
 ## Running a Fine-Tune
+> Start with a baseline, build train/validation sets, train (usually **LoRA**), evaluate against the baseline, and iterate.
 - **Hosted APIs**: upload JSONL → create a job → wait → call the new model name. Easy, no GPUs, but you depend on the provider.
 - **Open models**: Hugging Face **TRL** (`SFTTrainer`, `DPOTrainer`), **PEFT**, `bitsandbytes` for 4-bit, Axolotl or Unsloth to speed it up.
 - Key settings: learning rate, epochs (1 to 3), batch size, LoRA rank and target modules, max sequence length.
@@ -133,6 +137,7 @@ parameters trained: r × (d + k)  instead of  d × k
 ! The baseline you must beat is a well-prompted model, not the untuned one.
 
 ## Serving, Cost and Maintenance
+> A fine-tuned model has ongoing costs: hosting, re-training as data or base models change, and re-running evals.
 - **Serve**: merge the LoRA into the base for one model, or load **adapters on demand** (multi-LoRA) so one GPU serves many customers.
 - **Cost = data preparation + training runs (many) + evaluation + hosting + maintenance.** Training is often the smallest part; **data and evaluation** are the bulk.
 - **Maintenance**: when the base model updates or your task changes, you retrain and re-evaluate. Prompts are far easier to change.
@@ -143,6 +148,7 @@ parameters trained: r × (d + k)  instead of  d × k
 ### Say It Well
 
 ## What Interviewers Want to Hear
+> Show judgement: try prompting and RAG first, fine-tune only with evidence and data, and measure against the baseline.
 - "I would **diagnose first**: is it knowledge or behaviour? I would build an eval set and try a stronger prompt, structured output and RAG before training anything."
 - "If behaviour is still off at scale, I would use **LoRA/QLoRA** on a small open model, with **a few hundred clean examples**, and compare against the best prompted baseline."
 - "For preferences I would add **DPO**. I would check regressions and cost, and plan for retraining when the base model changes."

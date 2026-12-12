@@ -12,6 +12,7 @@ Thread    shared heap, own stack; cheap to create; races need locks
 ! Processes isolate; threads share.
 
 ## Process States
+> A process is running, waiting for a CPU, sleeping, or stuck. The states **D** (uninterruptible I/O wait) and **Z** (zombie) are the ones that signal trouble.
 ```text
 R  running or runnable (waiting for a CPU)
 S  sleeping, interruptible (waiting for an event, most processes)
@@ -23,6 +24,7 @@ T  stopped (Ctrl+Z, debugger)
 ! D state means "stuck waiting for I/O".
 
 ## Signals
+> Signals are messages to a process. **SIGTERM** asks it to stop cleanly; **SIGKILL** cannot be caught and ends it immediately.
 ```bash
 kill -15 <pid>   # SIGTERM: please shut down cleanly (default)
 kill -9  <pid>   # SIGKILL: stop now, no cleanup (last resort)
@@ -41,6 +43,7 @@ kill -3  <pid>   # SIGQUIT: a JVM prints a thread dump to stdout
 ! Load / cores > 1 means things are waiting.
 
 ## Reading CPU in top
+> The CPU line splits time: `us` your code, `sy` the kernel, `wa` **waiting on disk**, `st` stolen by the hypervisor. High `wa` means look at I/O, not CPU.
 ```text
 %Cpu(s): 45.0 us, 5.0 sy, 0.0 ni, 30.0 id, 18.0 wa, 0.0 hi, 0.5 si, 1.5 st
 us  your code          sy  kernel work (syscalls)
@@ -54,6 +57,7 @@ st  steal: the hypervisor gave your vCPU's time to another VM
 ### Memory
 
 ## free vs available
+> **free** memory is unused; **available** also counts reclaimable cache. Low "free" is normal; low "available" is the real problem.
 ```bash
 free -h
 #        total   used   free   shared  buff/cache   available
@@ -64,6 +68,7 @@ free -h
 ! Watch available, not free.
 
 ## OOM Killer & JVM Memory
+> When Linux runs out of memory it kills a process. A JVM can be killed even with heap headroom because **heap is not the whole process** (metaspace, threads, native).
 - When memory runs out, the kernel's **OOM killer** kills a process (often the biggest). Check `dmesg -T | grep -i "killed process"`.
 - In containers, the limit is the cgroup limit: the JVM must fit **heap + metaspace + thread stacks + direct buffers** under it. Use `-XX:MaxRAMPercentage=75` instead of a fixed `-Xmx` larger than the container.
 - Growing heap that never comes back after full GC: a memory leak. Take a heap dump (`jcmd <pid> GC.heap_dump`) and look for the biggest retainers.
@@ -72,6 +77,7 @@ free -h
 ### Disk & Files
 
 ## Disk Full & I/O
+> "Disk full" can mean no **space** or no **inodes**, or a deleted file still held open by a process. Slow disk shows as high `wa` and `iostat` utilisation.
 ```bash
 df -h                       # which filesystem is full
 df -i                       # out of inodes (millions of tiny files)
@@ -84,11 +90,13 @@ iostat -xz 1                # disk utilisation, await (latency), queue
 ! Disk full but du disagrees? A deleted file is still open.
 
 ## Files, Permissions & Descriptors
+> Permissions are read/write/execute for owner, group and others. Every open file, socket and pipe is a **file descriptor**, and each process has a limit.
 - `chmod 640 file` = owner rw, group r, others none (r=4, w=2, x=1). `chown app:app file`.
 - Everything is a file: sockets and pipes use **file descriptors**. "Too many open files": raise `ulimit -n` and look for leaked connections (`ls /proc/<pid>/fd | wc -l`).
 ! Too many open files is usually a connection leak.
 
 ## /proc: Ask the Kernel
+> `/proc` is the kernel exposing live process and system data as files, so you can inspect any process without extra tools.
 ```bash
 cat /proc/<pid>/status     # state, threads, memory (VmRSS)
 cat /proc/<pid>/stack      # where a stuck task waits in the kernel (root)
@@ -100,6 +108,7 @@ cat /proc/loadavg /proc/meminfo
 ### Logs & Services
 
 ## systemd & Logs
+> `systemctl` starts and checks services; `journalctl` reads their logs. Together they answer "is it running and why did it stop?".
 ```bash
 systemctl status nginx          # running? last log lines
 systemctl restart app && systemctl enable app
@@ -112,6 +121,7 @@ awk '{print $1}' access.log | sort | uniq -c | sort -rn | head   # top client IP
 ! journalctl -u for services, tail -f for files, awk-sort-uniq for counts.
 
 ## Commands to Reach For
+> A short toolbox, grouped by question: what is using CPU, memory, disk, network or files.
 ```text
 top / htop          CPU, memory, load per process
 ps aux --sort=-%mem top memory users
@@ -128,6 +138,7 @@ jstack / jcmd       Java thread dumps, heap info
 ### Production Debugging Method
 
 ## "The API Is Slow": A Method
+> Do not guess: **scope it, find the slow layer, then the cause**. A fixed order of questions beats random tuning.
 ```text
 1. Scope    all endpoints or one? all users or some? since when? (a deploy?)
 2. Metrics  latency p50/p95/p99, error rate, traffic (RED); CPU, memory, disk, network (USE)
@@ -140,6 +151,7 @@ jstack / jcmd       Java thread dumps, heap info
 ! Measure before you guess; change one thing at a time.
 
 ## High CPU in a Java Service
+> Find the **thread** burning CPU, convert its id to hex, and look it up in a thread dump to see exactly which code is running.
 ```bash
 top -H -p <pid>                 # which threads burn CPU (thread ids in decimal)
 printf '%x\n' <tid>             # to hex, to find it in the dump
@@ -150,6 +162,7 @@ jstack <pid> | grep -A 20 <hex-tid>   # what that thread is executing
 ! Thread dump + the hot thread id = the line of code.
 
 ## Production Incident Playbook
+> In an incident, **mitigate first** (rollback, failover, flag off), then investigate, then write it up. Communicate throughout.
 - **Mitigate first:** roll back, fail over, scale out, disable a feature flag. Find the root cause after users are safe.
 - Communicate: one incident lead, a status update cadence, a shared timeline.
 - Afterwards: a **blameless postmortem** with timeline, impact, root cause, contributing factors, and action items with owners.
@@ -157,6 +170,7 @@ jstack <pid> | grep -A 20 <hex-tid>   # what that thread is executing
 ! Stop the bleeding, then find the cause.
 
 ## Bug You Can't Reproduce
+> If you cannot reproduce it, capture evidence: ids, versions, inputs, logs and traces, then narrow with hypotheses.
 - Gather exact context: request id, user, time, version, inputs; correlate logs and traces by that id.
 - Compare environments: config, data volume, feature flags, dependency versions, time zones, concurrency.
 - Add targeted logging or metrics, then wait for the next occurrence; replay the failing input in staging.

@@ -59,6 +59,7 @@ simple model → high bias, low variance      complex model → low bias, high v
 ! A penalty for being too clever.
 
 ## Parameters vs Hyperparameters
+> **Parameters** are learned by the model from data; **hyperparameters** are choices you make before training.
 - **Parameters** are learned from data (weights, biases). **Hyperparameters** are set by you before training (learning rate, tree depth, λ, number of layers).
 - Tune with **grid search** (exhaustive), **random search** (usually better per unit time), or **Bayesian optimisation**, always scored on validation or cross-validation, never on the test set.
 ! The model learns parameters; you choose hyperparameters.
@@ -98,6 +99,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 ! Random forest = a crowd. Boosting = a student fixing mistakes round after round.
 
 ## Other Models in a Line
+> A quick comparison of classic models (k-NN, SVM, naive Bayes, trees) and their main weakness.
 | Model | Idea | Watch out |
 |---|---|---|
 | k-NN | Predict from the k closest examples | Slow at scale, needs scaling |
@@ -107,6 +109,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 ! Know one sentence on each; go deep on trees and linear models.
 
 ## Clustering and Dimensionality Reduction
+> **Clustering** groups unlabeled data; **dimensionality reduction** (PCA) compresses features while keeping most of the information.
 - **k-means** groups points around k centres, alternating assign and update. Pick **k** with the elbow or **silhouette** score. Sensitive to scale and initialisation (use k-means++), assumes round clusters. **DBSCAN** finds arbitrary shapes and noise using density.
 - **PCA** projects data onto the few directions of **maximum variance** (principal components) to compress features or visualise. Scale first. It is linear and unsupervised; **t-SNE / UMAP** are for visualisation.
 - **Curse of dimensionality**: in many dimensions, distances blur and data gets sparse, so models need far more data.
@@ -123,6 +126,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 ! Walk downhill in the fog, one step at a time.
 
 ## Loss Functions
+> The loss is the number training tries to reduce; the right one depends on the task and what errors cost.
 | Task | Loss | Why |
 |---|---|---|
 | Regression | MSE (outliers hurt more), MAE (robust), Huber (blend) | Measures numeric error |
@@ -141,6 +145,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 ! Weighted sum, non-linearity, repeat, learn by backprop.
 
 ## Optimisers and Training Tricks
+> The optimiser decides how weights are updated (Adam is the default), and tricks like dropout and early stopping control overfitting.
 - **Adam** combines **momentum** (smooth the direction) with **adaptive per-parameter learning rates** (RMSprop). The usual default. **AdamW** adds decoupled weight decay (used for transformers).
 - **Batch/Layer normalisation** stabilises activations. **Dropout** randomly zeroes units while training. **Early stopping** stops when validation loss rises.
 - **Learning-rate warm-up and decay**, **gradient clipping** (stop exploding gradients), **mixed precision** for speed.
@@ -148,6 +153,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 ! Adam: momentum plus a custom step size per weight.
 
 ## Feature Engineering and Scaling
+> Good features beat fancy models: scale numeric inputs, encode categories sensibly and handle missing values.
 - **Scale** numeric features (standardise or min-max) for distance-based and gradient-based models (k-NN, SVM, linear, neural nets). **Trees do not need it.**
 - **Encode** categories: one-hot for few values, target or frequency encoding for many (careful about leakage), embeddings for very many.
 - **Handle missing values** (impute, add an "is missing" flag) and **outliers**. Create useful features (ratios, time since, counts).
@@ -155,6 +161,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 ! Garbage features, garbage model.
 
 ## Handling Imbalanced Data
+> When one class is rare, accuracy is misleading. Use better metrics and fix with class weights or resampling (training data only).
 - Accuracy lies (99% "no fraud" is useless). Use **precision, recall, F1, PR-AUC**.
 - **Fixes**: **class weights** or cost-sensitive loss, **resampling** (oversample the minority, SMOTE, or undersample), collecting more minority data, and **tuning the decision threshold**.
 - Resample **only the training data**, never validation or test.
@@ -164,6 +171,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 ### Metrics
 
 ## Regression Metrics
+> Regression is scored by error size: MAE, MSE/RMSE and R-squared, each penalising mistakes differently.
 | Metric | Meaning | Note |
 |---|---|---|
 | MAE | Average absolute error | Same units, robust to outliers |
@@ -176,6 +184,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 ! Pick the error that matches how the business feels pain.
 
 ## Confusion Matrix, Precision, Recall, F1
+> The confusion matrix counts right and wrong predictions; **precision** and **recall** are the two ways of being right, and **F1** balances them.
 ```text
               predicted +    predicted −
 actual +         TP              FN
@@ -190,6 +199,7 @@ Specificity = TN / (TN + FP)     F1 = 2PR / (P + R)     Accuracy = (TP + TN) / a
 ! Precision = how clean. Recall = how complete.
 
 ## Thresholds and ROC vs PR
+> A classifier outputs scores; the **threshold** turns them into decisions. ROC and PR curves show the trade-off across all thresholds.
 - A classifier outputs a probability; the **threshold** converts it to a class. Lower it: more recall, less precision. Raise it: the opposite.
 - **ROC-AUC**: how well the model **ranks** positives above negatives across all thresholds (TPR vs FPR). **PR-AUC**: precision against recall; **better for rare positives**, since ROC can look great when negatives are huge.
 - Pick the operating threshold from the **business cost** of FP vs FN, not 0.5 by default.
@@ -197,6 +207,7 @@ Specificity = TN / (TN + FP)     F1 = 2PR / (P + R)     Accuracy = (TP + TN) / a
 ! The threshold is a business decision.
 
 ## Which Metric to Choose
+> Choose the metric from the **cost of mistakes**: recall when misses are costly, precision when false alarms are costly.
 | Situation | Metric |
 |---|---|
 | Cancer screening, fraud, safety (misses are costly) | **Recall** (maybe F2) |
@@ -210,11 +221,13 @@ Specificity = TN / (TN + FP)     F1 = 2PR / (P + R)     Accuracy = (TP + TN) / a
 ! Ask what a mistake costs, then choose the metric.
 
 ## Calibration and Multiclass Averaging
+> A calibrated model's probabilities mean what they say; multiclass metrics can be averaged **macro, micro or weighted**.
 - A model is **calibrated** if "70% confident" is right about 70% of the time. Check with a **reliability diagram** and **Brier score**; fix with Platt or isotonic scaling. It matters when you use probabilities, not just ranks.
 - **Macro** average: compute the metric per class, then average (rare classes count equally). **Micro**: pool all decisions (dominated by big classes). **Weighted**: macro weighted by class size.
 ! Confident is not the same as correct.
 
 ## Worked Example
+> Work one confusion matrix through by hand so you can show precision, recall and F1 on a whiteboard.
 ```text
 TP = 40   FP = 20   FN = 10   TN = 930      (1,000 cases, 50 real positives)
 Precision = 40 / 60  = 0.67        Recall = 40 / 50 = 0.80
@@ -227,6 +240,7 @@ Accuracy = (40 + 930) / 1000 = 0.97     but "always predict negative" already sc
 ### Connecting to LLM Work
 
 ## Where This Shows Up in LLM and AI Engineering
+> The classic ML ideas (cross-entropy, embeddings, precision and recall) are exactly what LLM and retrieval work is built on.
 - **Cross-entropy and softmax** are how LLMs train and produce token probabilities. **Perplexity** = exp(cross-entropy), lower is better.
 - **Embeddings** are learned feature vectors; **cosine similarity** compares them. Vector search is nearest-neighbour search.
 - **Precision, recall, F1** grade classification, extraction and tagging tasks. **Recall@k, MRR, nDCG** grade retrieval.

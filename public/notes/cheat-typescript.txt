@@ -149,6 +149,7 @@ const q: Point = p;               // OK: p has at least x and y
 ! "If it walks like a duck and quacks like a duck, it's a duck."
 
 ## Intersections & Conflicts
+> `A & B` creates a type with **all members of both**. If two members conflict (string vs number) the property becomes `never`.
 ```ts
 type A = { id: number } & { name: string };
 type Bad = { x: string } & { x: number };        // x: never (conflicting property)
@@ -157,6 +158,7 @@ type Bad = { x: string } & { x: number };        // x: never (conflicting proper
 ! Intersection of unlike primitives is `never`.
 
 ## Immutability: readonly, as const, Readonly
+> TypeScript can mark things read-only at **compile time**: `readonly` properties, `Readonly<T>` and `as const` for literal, deeply read-only values.
 ```ts
 const cfg = { mode: "dark", sizes: [1, 2] } as const;          // literal types, readonly deeply
 type Mode = typeof cfg.mode;                                    // "dark"
@@ -371,6 +373,7 @@ type Role = (typeof roles)[number]; // 'admin' | 'user'
 ! satisfies = "check me, but don't rename me"; as const = "freeze me exactly as written".
 
 ## Iterators, Generators & Handy Patterns
+> Small patterns that show typing skill: **generators**, **discriminated unions** for results and **type guards** that narrow types.
 ```ts
 function* ids(): Generator<number, void, unknown> { let i = 0; while (true) yield i++; }
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };       // discriminated union
@@ -398,6 +401,7 @@ function assertNever(x: never): never { throw new Error(); }                  //
 ! strict mode = turning on all the smoke detectors.
 
 ## Setup & Commands
+> Know the basics of the compiler: `tsc --init`, `tsc --noEmit` in CI and the options that matter (`strict`, `target`, `paths`).
 ```bash
 npm i -D typescript && npx tsc --init       npx tsc --noEmit       npx tsc -w
 ```
@@ -1000,6 +1004,7 @@ TS2578  Unused '@ts-expect-error' directive                       the error it e
 ### Tricky & Quick Answers
 
 ## Common Gotchas
+> TypeScript types vanish at runtime, so a type can be wrong about reality: indexing may be `undefined`, `sort()` is lexicographic, `as` bypasses checks.
 ```ts
 const arr: number[] = [];
 const x = arr[0];               // typed number, actually undefined

@@ -10,6 +10,7 @@
 ! Describe the end state; Terraform works out the diff.
 
 ## init, plan, apply
+> The core loop: **init** sets up providers and backend, **plan** shows what would change, **apply** makes it so. Always read the plan before applying.
 ```bash
 terraform init                 # download pinned providers and modules, set up the backend
 terraform fmt && terraform validate
@@ -21,6 +22,7 @@ terraform destroy              # remove everything in this state (careful)
 ! init once, plan always, apply only what you reviewed.
 
 ## Reading a Plan
+> The plan is a diff of your infrastructure. Look for `-/+` (**replace**) and `-` (**destroy**) symbols on anything stateful before you approve.
 ```text
 +   create
 ~   update in place
@@ -33,6 +35,7 @@ Plan: 2 to add, 1 to change, 0 to destroy.
 ! Read every `-/+` before you type yes.
 
 ## Files & Building Blocks
+> A Terraform config is made of a few block types: `terraform`, `provider`, `resource`, `variable`, `output`, `data` and `locals`.
 ```hcl
 terraform {
   required_version = ">= 1.9"
@@ -60,6 +63,7 @@ output "bucket_arn" { value = aws_s3_bucket.logs.arn }
 ! resource manages, data reads, variable inputs, output exports.
 
 ## Pin Versions
+> Pin Terraform and providers so every machine and CI run behaves the same; commit the lock file.
 - Pin Terraform with `required_version` and providers with `~>` ranges; commit `.terraform.lock.hcl` so every laptop and CI runner uses the same provider builds.
 - Upgrade providers in their own pull request and expect a zero-diff plan.
 ! Unpinned providers = surprise diffs.
@@ -80,6 +84,7 @@ output "bucket_arn" { value = aws_s3_bucket.logs.arn }
 ! Remote, locked, versioned.
 
 ## Secrets in State
+> State stores real attribute values, including **passwords in plain text**. Treat the state file as a secret: encrypt it and restrict access.
 - State stores attribute values in **plain text**, including generated passwords and keys. `sensitive = true` only hides CLI output, not state contents.
 - Encrypt the backend (KMS), limit access to CI roles, and prefer having apps fetch secrets at runtime from Secrets Manager, Vault or SSM.
 ! Anyone who can read state can read your secrets.
@@ -108,12 +113,14 @@ module "vpc" {
 ! A good module is understandable in five minutes.
 
 ## Versioning & Composition
+> Treat modules like libraries: version them, pin consumers to tags, and compose small modules instead of one giant one.
 - Reference modules by immutable tags (`?ref=v2.4.0`) or registry versions, never `ref=main` in production.
 - Test changes with `terraform test` in a sandbox before tagging.
 - Prefer flat composition from a root stack over modules nested more than two levels; pass dependencies explicitly as inputs.
 ! Pin modules like libraries.
 
 ## Environments
+> Keep dev, staging and prod in **separate state** (separate directories or workspaces with separate backends) so one mistake cannot touch another.
 - Separate root directories and **separate state** per environment (`envs/dev`, `envs/staging`, `envs/prod`), each calling the same pinned modules with its own `tfvars`.
 - Workspaces share one backend config and are easy to mix up; directories make it impossible for a dev plan to touch prod state.
 ! Isolate environments by directory and backend.
@@ -132,6 +139,7 @@ resource "aws_sqs_queue" "q" {
 ! for_each for collections; count only for 0 or 1.
 
 ## Lifecycle Rules
+> `lifecycle` changes how Terraform treats a resource: `prevent_destroy`, `create_before_destroy`, `ignore_changes`, `replace_triggered_by`.
 ```hcl
 lifecycle {
   prevent_destroy       = true      # databases, KMS keys, critical buckets
@@ -143,11 +151,13 @@ lifecycle {
 ! Guard anything stateful with prevent_destroy.
 
 ## Refactoring with moved
+> Renaming or moving a resource looks like destroy-and-create to Terraform. A `moved` block tells it that it is the **same** resource.
 - Renaming a resource block makes Terraform plan a destroy and a create. A `moved` block (`from = aws_s3_bucket.old`, `to = aws_s3_bucket.logs`) migrates the state instead: zero downtime.
 - Keep `moved` blocks until every environment has applied them.
 ! Rename = moved block, never destroy and recreate.
 
 ## CI/CD for Terraform
+> Run `plan` on every pull request for review and `apply` only from the main branch through a pipeline, never from laptops.
 - Post the formatted `terraform plan` on every pull request; require review; apply automatically from `main`.
 - Authenticate CI with **OIDC** federation instead of long-lived cloud keys; read-only permissions for PR plans, scoped write for apply.
 - Block local `apply` to production once CI is in place.
@@ -156,12 +166,14 @@ lifecycle {
 ### Scaling Stacks
 
 ## Split Large States
+> One huge state is slow and risky. Split by **lifecycle and ownership** (network, data, apps) to shrink blast radius.
 - One huge state (1,000+ resources) is slow to refresh, locks the whole team and has a huge blast radius.
 - Split by lifecycle and ownership: network (rarely changes), data (databases, buckets), apps (daily). Keep stacks small enough that plans finish in a minute or two.
 - Share values between stacks through SSM Parameter Store / Consul read with `data` sources, rather than exposing a whole parent state via `terraform_remote_state`.
 ! Small stacks: faster plans, smaller blast radius.
 
 ## Policy, Cost & Orchestration
+> Guardrails before apply: **policy as code** (OPA, Checkov), cost estimates (Infracost) and orchestration (Terragrunt, Atlantis, Spacelift).
 - **Policy as code:** scan plans with OPA / Conftest, Checkov or Trivy to block public buckets, missing encryption or missing tags.
 - **Infracost** comments the monthly cost change on each pull request.
 - Orchestration: Atlantis, Terragrunt, Spacelift, HCP Terraform or GitHub Actions; plan only the directories a PR touches.
@@ -169,6 +181,7 @@ lifecycle {
 ! Catch risk and cost in the PR, not in production.
 
 ## Terraform vs Others
+> Terraform is declarative and cloud-agnostic with a state file. Cloud-native tools (CloudFormation, Bicep) are tied to one cloud, Pulumi uses real programming languages, Ansible is mostly configuration.
 ```text
 Terraform / OpenTofu   declarative HCL, any cloud, state file
 CloudFormation / CDK   AWS only, AWS manages state

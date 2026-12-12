@@ -19,6 +19,7 @@ VM          app + full guest OS + kernel       slow, heavy, strong isolation
 ! Image = class, container = object.
 
 ## Essential Commands
+> The commands that cover daily work: build, run, exec, logs, stop, and the clean-up.
 ```bash
 docker build -t shop-api:1.4 .
 docker run -d --name api -p 127.0.0.1:8080:8080 --env-file .env shop-api:1.4
@@ -41,6 +42,7 @@ docker system df                # disk used by images, cache, volumes
 ! Copy the lockfile and install before copying the code.
 
 ## A Good Multi-Stage Dockerfile
+> Build with the full toolchain in one stage and copy only the **artifact** into a small runtime stage: smaller, faster and safer.
 ```dockerfile
 # build stage: full JDK and Maven, never shipped
 FROM maven:3.9-eclipse-temurin-21 AS build
@@ -64,6 +66,7 @@ ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]
 ! Build fat, ship thin.
 
 ## Dockerfile Instructions That Get Asked
+> The usual suspects: `CMD` vs `ENTRYPOINT`, `COPY` vs `ADD`, `ARG` vs `ENV`, and what `EXPOSE` really does.
 ```text
 CMD vs ENTRYPOINT   ENTRYPOINT is the program; CMD is its default args (overridable)
 COPY vs ADD         prefer COPY; ADD also unpacks tars and fetches URLs
@@ -75,6 +78,7 @@ WORKDIR / USER      set the directory and the (non-root) user
 ! JSON-array form, or SIGTERM never reaches your app.
 
 ## Small, Pinned, Reproducible Images
+> Smaller images pull faster and expose less. Pin versions and digests so the same Dockerfile always builds the same thing.
 - Prefer slim, Alpine or **distroless** bases: faster pulls, smaller attack surface. Rough targets: under ~150 MB for JVM/Node/Python apps, under ~30 MB for static binaries.
 - Never build from floating `:latest`; pin a version, ideally with a digest (`node:22-slim@sha256:...`), and let Renovate or Dependabot bump it.
 - `.dockerignore` keeps `.git`, `node_modules`, `target/` and secrets out of the build context.
@@ -82,6 +86,7 @@ WORKDIR / USER      set the directory and the (non-root) user
 ! latest is not a version.
 
 ## BuildKit Features
+> BuildKit (the default builder) adds cache mounts, secret mounts and parallel stages for faster, safer builds.
 - Cache mounts: `RUN --mount=type=cache,target=/root/.m2 mvn package` keeps dependency caches across builds.
 - Secret mounts: `RUN --mount=type=secret,id=npmrc ...` for private registries. Never pass tokens via `ARG` or `ENV`: they end up in image history.
 - Multi-architecture images (`linux/amd64,linux/arm64`) with `docker buildx build --platform`.
@@ -101,6 +106,7 @@ docker run -d --network app-net --name api -e DB_HOST=db shop-api:1.4
 ! Same user-defined network = reach each other by container name.
 
 ## Publishing Ports Safely
+> A container port is closed to the world until you publish it with `-p`. Bind to `127.0.0.1` when only the host should reach it.
 - Ports are closed to the outside until published with `-p host:container`.
 - `-p 5432:5432` binds to `0.0.0.0` (every interface) and can bypass UFW firewall rules on Linux; for local databases use `-p 127.0.0.1:5432:5432`.
 - An app bound to `127.0.0.1` inside its container is unreachable from other containers: bind to `0.0.0.0`.
@@ -108,6 +114,7 @@ docker run -d --network app-net --name api -e DB_HOST=db shop-api:1.4
 ! Bind databases to 127.0.0.1 on the host, apps to 0.0.0.0 in the container.
 
 ## Debugging Container Networking
+> Check from the inside out: is the app listening, is the port published, are both containers on the same network, does DNS resolve.
 - `docker network inspect app-net` shows which containers are attached and their IPs.
 - Run a toolbox container on the same network (e.g. `nicolaka/netshoot`) to use `dig`, `curl`, `ss`, `nc`.
 - Checklist: same network? correct service name and port? app listening on `0.0.0.0`? container healthy?
@@ -116,6 +123,7 @@ docker run -d --network app-net --name api -e DB_HOST=db shop-api:1.4
 ### Volumes & Storage
 
 ## Volumes, Bind Mounts & tmpfs
+> Data in a container dies with it. Use **volumes** for durable data, **bind mounts** for local development, **tmpfs** for in-memory scratch.
 ```text
 Named volume   -v pgdata:/var/lib/postgresql/data   Docker-managed; durable state (databases)
 Bind mount     -v ./src:/app/src                    exact host path; hot reload in dev
@@ -127,6 +135,7 @@ tmpfs          --tmpfs /run/secrets:size=16m        RAM only; secrets, scratch d
 ! Volumes for data, bind mounts for dev, tmpfs for secrets.
 
 ## Disk Hygiene
+> Images, build cache and stopped containers pile up. Know the commands that show and reclaim the space safely.
 - `docker system df` shows space used by images, build cache, containers and volumes.
 - Clean up on CI runners: `docker builder prune`, `docker image prune -a`.
 - Container logs grow forever by default: set `max-size` and `max-file` for the json-file log driver in `daemon.json`.
@@ -159,6 +168,7 @@ volumes:
 ### Production
 
 ## Hardening Containers
+> Containers share the host kernel, so reduce what a compromise can do: non-root, dropped capabilities, read-only filesystem, no secrets in images.
 - Run as a non-root `USER`; drop capabilities (`--cap-drop=ALL`, add back only what's needed); `--security-opt no-new-privileges`.
 - `--read-only` root filesystem, with writes only to a tmpfs `/tmp`.
 - Never mount `/var/run/docker.sock` into an app container: that is root on the host.
@@ -166,12 +176,14 @@ volumes:
 ! Non-root, read-only, no extra capabilities, no docker.sock.
 
 ## Signals, Health & Limits
+> Make containers behave in production: handle **SIGTERM** for graceful stops, define a **healthcheck**, and set CPU and memory limits.
 - `docker stop` sends **SIGTERM**, waits 10 s, then **SIGKILL**. Trap SIGTERM: stop accepting work, drain in-flight requests, exit 0.
 - Set `--memory` and `--cpus` so one leaky container can't take down the host; without a memory cap a leak triggers the host OOM killer.
 - `HEALTHCHECK` should hit a real endpoint (`/healthz`, `/actuator/health`), not just `true`. On a single host, `--restart unless-stopped` recovers crashes.
 ! Handle SIGTERM, cap memory, check real health.
 
 ## Logs & the CI Pipeline
+> Write logs to stdout and let the platform collect them; in CI, build once, scan, tag by commit and push the same image everywhere.
 - Log structured JSON to **stdout/stderr**, not files in the container; a collector (Fluent Bit, Vector) ships them off the node.
 - CI: build multi-stage, **scan** (Trivy or Grype, fail on critical fixable CVEs), generate an SBOM, **sign** the digest (Cosign), push to the registry.
 - Promote the **same digest** from staging to production; never rebuild for prod.

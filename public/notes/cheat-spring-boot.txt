@@ -109,6 +109,7 @@ class CacheLoader {
 ! AOP = a security guard placed around every door, without rebuilding the doors.
 
 ## Scoped Beans in Singletons
+> A singleton is created once, so a **shorter-lived bean injected into it is also frozen** at that first instance. Inject a provider or scoped proxy so each call gets a fresh one.
 - A prototype/request bean injected into a singleton is created once. Fix with `ObjectProvider<T>`, `@Lookup`, or a scoped proxy (`proxyMode = TARGET_CLASS`).
 ? Singleton scope vs the Singleton design pattern? → Spring's singleton is one instance per container (there can be several containers or several beans of the same class); the GoF pattern enforces one instance per class loader.
 ! Inject a provider when a short-lived bean lives inside a singleton.
@@ -443,6 +444,7 @@ class PriceService {
 ! Cache = remember the answer; Async = do it later; Scheduled = do it on time.
 
 ## Packaging & Running
+> Boot builds one **executable fat jar** with an embedded server; configuration can be overridden from the command line, environment or profile files.
 ```bash
 mvn clean package && java -jar target/app.jar --spring.profiles.active=prod --server.port=9000
 ./mvnw spring-boot:run     docker build -t app .     ./mvnw spring-boot:build-image
@@ -451,6 +453,7 @@ mvn clean package && java -jar target/app.jar --spring.profiles.active=prod --se
 ! Externalise config; never bake secrets in.
 
 ## Observability: Metrics, Tracing, Logs
+> Observability is the three signals: **metrics** (how much), **logs** (what happened), **traces** (where time went across services), tied together by a trace id.
 - **Actuator** exposes `/actuator/health`, `/metrics`, `/prometheus`. **Micrometer** gives metrics; **Micrometer Tracing + OpenTelemetry** gives traces made of **spans** with a trace ID propagated across services and put in logs (MDC).
 - Pattern: Prometheus + Grafana (metrics), Loki/ELK (logs), Tempo/Jaeger/Zipkin (traces).
 ! Trace ID in every log line ties a request together.
@@ -503,6 +506,7 @@ complexity   simple to start          network, data, ops overhead
 ! Kafka = a durable conveyor belt of events that many teams can read at their own pace.
 
 ## WebClient, RestClient & HTTP Interfaces
+> Call other services with **`RestClient`** (modern, blocking), **`WebClient`** (reactive) or declarative **HTTP interfaces**. `RestTemplate` is in maintenance mode.
 ```java
 RestClient rc = RestClient.create("https://api.x.com");
 User u = rc.get().uri("/users/{id}", 1).retrieve().body(User.class);          // blocking, modern
@@ -513,6 +517,7 @@ Mono<User> m = webClient.get().uri("/users/1").retrieve().bodyToMono(User.class)
 ! Always set connect and read timeouts.
 
 ## Decomposing a Monolith & Consistency
+> Split by **business capability**, not by technical layer, and give each service its own data. Cross-service consistency then needs sagas and events, not one transaction.
 - Split by **business capability / bounded context** (DDD), strangler fig, database per service. Cross-service consistency: **saga** (orchestration or choreography), **outbox**, idempotent consumers, eventual consistency.
 ! Split by business boundaries, not technical layers.
 

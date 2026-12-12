@@ -15,6 +15,7 @@ kubectl apply -> API server (validates, stores in etcd)
 ! You declare desired state; controllers keep reconciling.
 
 ## Control Plane & Nodes
+> The **control plane** decides, the **nodes** do the work. Everything talks through the API server, and all state lives in **etcd**.
 ```text
 kube-apiserver       the front door: kubectl, controllers and kubelets all talk to it
 etcd                 key-value store of cluster state (not your app's data)
@@ -27,6 +28,7 @@ kube-proxy / eBPF    implements Service routing on each node
 ! API server in the middle; everything else watches it.
 
 ## Workload Types
+> Pick the controller by the workload: Deployment for stateless, StatefulSet for stable identity and storage, DaemonSet per node, Job and CronJob for batch.
 ```text
 Deployment   stateless, interchangeable replicas (web apps, APIs)
 StatefulSet  stable names + per-Pod disks (databases, Kafka)
@@ -39,6 +41,7 @@ CronJob      creates Jobs on a schedule (nightly reports)
 ! Match the controller to the workload.
 
 ## Labels, Selectors & Namespaces
+> **Labels** are how Kubernetes objects find each other; **namespaces** group and isolate them.
 - **Labels** (`app=web`, `tier=api`) are how objects find each other: Deployments, Services and NetworkPolicies select Pods by label. A typo in a label silently breaks routing.
 - **Namespaces** group resources and scope names, RBAC and quotas; they do **not** isolate network traffic on their own (NetworkPolicy does).
 - **Running** is a Pod *phase*; **Ready** is a *condition*. Only Ready Pods get Service traffic.
@@ -65,6 +68,7 @@ spec:
 ! maxSurge = how many extra; maxUnavailable = how many missing.
 
 ## Safe Rollouts
+> Before you change production: confirm the right cluster, watch the rollout, and know the rollback command.
 ```bash
 kubectl config current-context           # right cluster?
 kubectl diff  -n shop -f web.yaml        # preview what will change
@@ -94,6 +98,7 @@ livenessProbe:  { httpGet: { path: /live,  port: 8080 }, initialDelaySeconds: 20
 ! Memory over limit kills; CPU over limit slows.
 
 ## Graceful Shutdown & Sizing Numbers
+> On delete the Pod gets SIGTERM, a grace period, then SIGKILL. Handle the signal, and size requests and limits from measurements.
 - On delete, the Pod gets **SIGTERM**, has a **30 s grace period** by default, then **SIGKILL**. Handle SIGTERM: stop accepting work, finish in-flight requests (Spring: `server.shutdown=graceful`).
 - Default cap of about **110 Pods per node** on most clusters.
 - Leave roughly 10 to 15% of node CPU and memory for the kubelet, system daemons and traffic spikes.
@@ -128,6 +133,7 @@ ExternalName  DNS alias to an outside host
 ! ClusterIP inside, Ingress or Gateway at the edge.
 
 ## DNS with CoreDNS
+> Every Service gets a DNS name, so pods call each other by name instead of by IP.
 - Every Service gets a name: `<service>.<namespace>.svc.cluster.local`. In the same namespace, `http://api` just works; across namespaces use `api.payments`.
 - Default `ndots:5` makes external names (`api.stripe.com`) try several cluster search suffixes first, adding DNS load and latency; use a trailing dot or lower ndots for hot paths.
 - Busy clusters: **NodeLocal DNSCache** to cut CoreDNS latency and load.
@@ -160,6 +166,7 @@ rules:
 ! PVC = the request, PV = the disk, StorageClass = the factory.
 
 ## Access Modes & Reclaim Policy
+> Storage questions: how many nodes can mount the volume (**access modes**) and what happens to the data when the claim is deleted (**reclaim policy**).
 ```text
 ReadWriteOnce (RWO)   one node read-write; Pods on that node can share   EBS, PD
 ReadWriteOncePod      exactly one Pod read-write (CSI volumes)
@@ -201,11 +208,13 @@ kubectl autoscale deployment api --cpu-percent=70 --min=2 --max=10
 ! HPA needs requests; KEDA for event-driven scaling.
 
 ## Node Autoscaling
+> When pods are `Pending` because nothing fits, the **node autoscaler** adds machines; when nodes sit empty it removes them.
 - Pods stuck **Pending** for lack of room trigger the node autoscaler.
 - **Cluster Autoscaler** grows fixed node groups; **Karpenter** launches right-sized on-demand or spot nodes quickly and consolidates underused ones to save cost.
 ! HPA adds Pods; Cluster Autoscaler or Karpenter adds nodes for them.
 
 ## PodDisruptionBudget & Topology Spread
+> Keep apps up during maintenance and failures: a **PDB** limits voluntary evictions, **topology spread** puts replicas in different zones.
 - A **PDB** (`minAvailable` or `maxUnavailable`) limits how many replicas voluntary drains (upgrades, scale-down) may evict at once. Without one, a node upgrade can evict every replica together.
 - Never `minAvailable: 100%` or `maxUnavailable: 0`: drains hang forever.
 - `topologySpreadConstraints` (or anti-affinity) spread replicas across zones and nodes; run at least 2 replicas of anything user-facing.
@@ -214,12 +223,14 @@ kubectl autoscale deployment api --cpu-percent=70 --min=2 --max=10
 ### Security
 
 ## Identity & RBAC
+> Pods act as a **ServiceAccount**; **RBAC** (roles and bindings) says what that account may do. Grant the least privilege.
 - Each Pod runs as a **ServiceAccount**. Give apps that call the Kubernetes API their own account; set `automountServiceAccountToken: false` for apps that don't.
 - **Role + RoleBinding** grant permissions in one namespace; **ClusterRole + ClusterRoleBinding** cluster-wide. Least privilege, no `*` wildcards.
 - Check permissions: `kubectl auth can-i get pods -n shop --as system:serviceaccount:shop:web`.
 ! Every workload gets only the API access it needs, often none.
 
 ## Hardening Pods
+> A secure pod runs as non-root, with a read-only filesystem, dropped capabilities and no privilege escalation.
 ```yaml
 securityContext:
   runAsNonRoot: true
@@ -236,6 +247,7 @@ securityContext:
 ### Debugging
 
 ## Pod States You Must Recognise
+> Read the status first: `Pending`, `CrashLoopBackOff`, `ImagePullBackOff`, `OOMKilled`, `Evicted` each point to a different cause.
 ```text
 Pending           no node fits: CPU/memory, taints, node selector, PVC zone
 ImagePullBackOff  wrong image tag, missing registry secret, blocked egress
@@ -247,6 +259,7 @@ Exit 143          SIGTERM: a normal graceful stop
 ! The reason is almost always in describe events or the previous logs.
 
 ## The Triage Loop
+> A repeatable debugging order: get pods, describe, logs (current and previous), events, then check the Service and endpoints.
 ```bash
 kubectl get pods -o wide                           # status, restarts, node
 kubectl describe pod api-7d9f                      # events: scheduling, pulls, probes
@@ -260,6 +273,7 @@ kubectl debug -it api-7d9f --image=busybox --target=app   # shell into distroles
 ! get, describe, logs --previous, events, top.
 
 ## Service Returns 503
+> A 503 usually means the Service has **no ready endpoints**: wrong selector, failing readiness probe or no pods.
 - `kubectl get endpointslices -l kubernetes.io/service-name=api`: empty means the Service selector doesn't match Pod labels, or no Pod is Ready.
 - Check `targetPort` matches the container port; test from inside the cluster (`kubectl run tmp --rm -it --image=curlimages/curl -- curl api:80`) before blaming the Ingress.
 - Walk the request path and find the failing layer: client, Gateway or Ingress (route rules), Service (selector, ports), Ready Pod (logs, events), dependency (its health).

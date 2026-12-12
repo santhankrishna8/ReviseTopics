@@ -22,6 +22,7 @@ async def health() -> dict[str, str]:
 ! ASGI = async WSGI, plus WebSockets and streaming.
 
 ## async def vs def
+> FastAPI runs `async def` routes on the **event loop** and plain `def` routes in a **thread pool**. Never block the event loop inside `async def`.
 - `async def` endpoints run on the event loop: use them with **async libraries** (`httpx.AsyncClient`, `asyncpg`, async OpenAI client) and always `await`.
 - Plain `def` endpoints run in a **thread pool**, so blocking code (requests, sync DB drivers) is safe there.
 - **Trap:** blocking calls (`time.sleep`, `requests.get`) inside `async def` freeze the whole event loop for every user.
@@ -31,6 +32,7 @@ async def health() -> dict[str, str]:
 ### Requests & Models
 
 ## Path, Query and Body
+> FastAPI decides where each parameter comes from by its declaration: **path** if it is in the URL template, **body** if it is a Pydantic model, otherwise **query**.
 ```python
 from typing import Annotated
 from fastapi import Path, Query
@@ -50,6 +52,7 @@ async def create(item: ItemIn) -> ItemOut: ...          # Pydantic model = JSON 
 ! Path for identity, query for options, model for body.
 
 ## Pydantic Models
+> A Pydantic model declares the shape of data; FastAPI uses it to **validate input, convert types and generate the docs**.
 ```python
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
@@ -73,6 +76,7 @@ class UserOut(BaseModel):
 ! Model in, model out: never return the DB object raw.
 
 ## response_model & Status Codes
+> `response_model` filters what you return (so secrets never leak) and `status_code` sets the correct success code.
 ```python
 @app.get("/users/{id}", response_model=UserOut)       # filters fields to UserOut
 async def read(id: int): return await repo.get(id)
@@ -107,6 +111,7 @@ async def me(user: Annotated[User, Depends(current_user)]) -> UserOut:
 ! Depends = Spring's DI, as plain functions.
 
 ## Routers & Project Layout
+> Split the app into **routers** by feature and include them in `main.py`, with dependencies and tags shared per router.
 ```text
 app/
   main.py            app = FastAPI(); app.include_router(users.router)
@@ -121,6 +126,7 @@ app/
 ### Errors, Security & Middleware
 
 ## Error Handling
+> Raise `HTTPException` for expected errors and register **exception handlers** for consistent error bodies everywhere.
 ```python
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -136,6 +142,7 @@ async def quota_handler(request: Request, exc: QuotaExceeded):
 ! HTTPException for expected errors; exception handlers for domain errors.
 
 ## Authentication
+> Typical flow: verify a **JWT bearer token** in a dependency, hash passwords with bcrypt or argon2, and check roles in another dependency.
 - `OAuth2PasswordBearer(tokenUrl="token")` reads `Authorization: Bearer <jwt>`; verify the JWT (PyJWT) in a `current_user` dependency.
 - Hash passwords with **bcrypt / argon2** (pwdlib or passlib), never store plain text.
 - Role checks: a dependency like `require_role("admin")`, or `Security()` with scopes.
@@ -143,6 +150,7 @@ async def quota_handler(request: Request, exc: QuotaExceeded):
 ! Auth is just a dependency that raises 401.
 
 ## Middleware & CORS
+> **Middleware** wraps every request and response (logging, timing); **CORS** middleware decides which browser origins may call the API.
 ```python
 from fastapi.middleware.cors import CORSMiddleware
 app.add_middleware(CORSMiddleware, allow_origins=["https://app.example.com"],
@@ -161,6 +169,7 @@ async def timing(request, call_next):
 ### Async Work & LLM Serving
 
 ## Background Tasks & Lifespan
+> `BackgroundTasks` runs small work after the response is sent; **lifespan** runs setup and teardown once (DB pools, model loading).
 ```python
 from contextlib import asynccontextmanager
 
@@ -180,6 +189,7 @@ async def signup(user: UserIn, tasks: BackgroundTasks):
 ! Load models in lifespan, not per request.
 
 ## Streaming LLM Responses
+> Stream tokens to the client with a `StreamingResponse` over **server-sent events**, so users see output immediately instead of waiting for the full answer.
 ```python
 from fastapi.responses import StreamingResponse
 
@@ -198,6 +208,7 @@ async def chat(req: ChatIn):
 ### Testing & Deployment
 
 ## Testing
+> Test with `TestClient` (or `httpx.AsyncClient`) and **override dependencies** to swap the database or auth for fakes.
 ```python
 from fastapi.testclient import TestClient
 
@@ -212,6 +223,7 @@ app.dependency_overrides[get_db] = lambda: fake_session   # swap real dependenci
 ! TestClient + dependency_overrides covers most tests.
 
 ## Deployment
+> Run under an ASGI server (**uvicorn**, often behind gunicorn workers or a container platform) with a reverse proxy, health checks and several workers.
 - `fastapi run` or `uvicorn main:app --workers 4` (or Gunicorn with Uvicorn workers) behind a reverse proxy.
 - Docker image with a slim Python base; config from env vars via `pydantic-settings`.
 - Health and readiness endpoints, structured logging, OpenTelemetry tracing, Prometheus metrics.
@@ -219,6 +231,7 @@ app.dependency_overrides[get_db] = lambda: fake_session   # swap real dependenci
 ! One process per core, async inside each.
 
 ## FastAPI vs Flask vs Django
+> FastAPI: async, typed and API-first. Flask: minimal and flexible. Django: batteries included with ORM and admin.
 ```text
 FastAPI  async, type hints, Pydantic, auto docs   APIs, ML / LLM serving
 Flask    minimal, sync (async bolted on)          small apps, legacy
@@ -236,6 +249,7 @@ Django   batteries included: ORM, admin, auth     full web apps
 ! Parse, validate, run, filter, serialise.
 
 ## Validation in Depth
+> Validation goes beyond types: constraints on fields, custom validators and model-level checks, all returned as a 422 with the exact field errors.
 ```python
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -261,6 +275,7 @@ class Booking(BaseModel):
 ! Constrain at the edge so your code can trust its inputs.
 
 ## Dependencies in Depth
+> **Dependency injection** is the heart of FastAPI: reusable functions (`Depends`) that provide DB sessions, the current user and shared logic, cached per request.
 - A dependency can have **sub-dependencies**; FastAPI **caches** each result **once per request**, so `get_db` used in three places gives one session.
 - **`yield` dependencies** run setup before the endpoint and cleanup after (close the session, release a lock), even when an error occurs.
 - Apply them everywhere with `APIRouter(dependencies=[Depends(auth)])` or `FastAPI(dependencies=[...])`. **Class dependencies** work too (`Depends(Pagination)`).
@@ -270,6 +285,7 @@ class Booking(BaseModel):
 ! Depends is how you share anything between endpoints cleanly.
 
 ## Database Access (Async SQLAlchemy)
+> Use an **async engine and session per request** provided by a dependency, and never share a session across requests.
 ```python
 engine = create_async_engine(DATABASE_URL, pool_size=10)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
@@ -292,6 +308,7 @@ async def get_order(id: int, db: Annotated[AsyncSession, Depends(get_db)]):
 ! Async session, eager loading, explicit queries.
 
 ## JWT Login End to End
+> Login endpoint verifies credentials and issues a short-lived JWT; a dependency decodes and validates it on every protected route.
 ```python
 oauth2 = OAuth2PasswordBearer(tokenUrl="token")
 
@@ -315,6 +332,7 @@ async def current_user(token: Annotated[str, Depends(oauth2)], db: DB) -> User:
 ! Auth is a dependency that raises 401.
 
 ## WebSockets, Uploads and Forms
+> WebSockets give two-way real-time connections; uploads use `UploadFile` (streamed to disk, not memory) and form data needs `python-multipart`.
 ```python
 @app.websocket("/ws")
 async def chat(ws: WebSocket):
@@ -335,6 +353,7 @@ async def upload(file: UploadFile):            # spooled to disk, not fully in m
 ! Sockets for conversation, SSE for a stream, UploadFile for files.
 
 ## Serving ML and LLM Models
+> Load the model **once at startup** (lifespan), run inference off the event loop (thread pool or a separate service) and batch where possible.
 - **Load once** in `lifespan` (never per request). Keep the model client on `app.state` or in a dependency.
 - **CPU- or GPU-heavy inference** blocks the event loop: run it in `run_in_threadpool`, a **process pool**, a **queue worker** (Celery, Ray Serve), or a dedicated **model server** (vLLM, Triton) that FastAPI calls over HTTP.
 - **Batch requests** to use GPUs efficiently, set **timeouts**, **rate limit per user**, and expose `/health` and `/ready` for orchestrators.
@@ -343,6 +362,7 @@ async def upload(file: UploadFile):            # spooled to disk, not fully in m
 ! The API is a thin shell; the heavy lifting lives off the event loop.
 
 ## Production Concerns
+> What makes it production-ready: timeouts, structured logs, metrics, rate limits, health checks, config from the environment and graceful shutdown.
 - **Run**: `uvicorn main:app --workers N` or Gunicorn with Uvicorn workers behind Nginx or a load balancer; use `--proxy-headers` so the real client IP and scheme are seen.
 - **Config**: `pydantic-settings` reading environment variables; secrets from a vault, not in code.
 - **API design**: pagination (`limit`/`cursor`), versioned routers (`/v1`), idempotency keys for POSTs that charge or create, consistent error bodies.

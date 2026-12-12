@@ -162,6 +162,7 @@ FROM employees WHERE emp_id = 8;          -- Arjun, No department
 ! COALESCE = "if this is empty, use the next one".
 
 ## Conditional & String Aggregation
+> `CASE` inside an aggregate lets one query count or sum **several conditions at once**; `STRING_AGG`/`GROUP_CONCAT` collapses rows into a list.
 ```sql
 SELECT dept_id,
        COUNT(*) AS total,
@@ -173,6 +174,7 @@ FROM employees GROUP BY dept_id;
 ! `CASE` inside an aggregate pivots rows into columns.
 
 ## AND, OR, NOT Precedence, Conversion & Gotchas
+> The subtle rules: `AND` binds tighter than `OR`, `NULL` is never equal to anything, and `NOT IN` with a `NULL` returns nothing.
 - Precedence: `NOT` > `AND` > `OR`; use parentheses. `NULL = NULL` is unknown, use `IS NULL`; `NOT IN` with a NULL in the list returns nothing (use `NOT EXISTS`). `COUNT(col)` skips NULLs. Integer division truncates. `CAST(x AS INT)` / `x::int`.
 - `RETURNING` (PostgreSQL) / `OUTPUT` (SQL Server) return rows from `INSERT/UPDATE/DELETE`.
 ! `a OR b AND c` means `a OR (b AND c)`.
@@ -403,6 +405,7 @@ SERIALIZABLE      as if transactions ran one by one (safest, slowest)
 ! Two people in a narrow corridor, each waiting for the other to step back.
 
 ## Deadlocks & Locking
+> A **deadlock** is two transactions each waiting for the other's lock; the database kills one. Prevent by locking in the **same order** and keeping transactions short.
 - A **deadlock:** transactions each hold a lock the other needs; the DB aborts one (retry it). Prevent: lock rows in a **consistent order**, short transactions, proper indexes.
 - `SELECT ... FOR UPDATE` locks rows; optimistic locking uses a `version` column.
 ```sql
@@ -441,15 +444,18 @@ UPDATE accounts SET bal = bal - 100, version = version + 1 WHERE id = 1 AND vers
 ! Treat user input as data, never as code.
 
 ## Normalisation: BCNF & Denormalisation
+> Normalise to remove duplication and update anomalies; **denormalise on purpose** when read speed matters more.
 - **1NF:** atomic values. **2NF:** no partial dependency on part of a key. **3NF:** no transitive dependency. **BCNF:** every determinant is a candidate key.
 - **Denormalise** deliberately (duplicate columns, summary tables) for read speed, at the cost of update anomalies.
 ! "The key, the whole key, and nothing but the key."
 
 ## Tuning Checklist
+> Measure first with `EXPLAIN`, then fix the usual suspects: missing indexes, functions on indexed columns, `SELECT *` and N+1 queries.
 - `EXPLAIN (ANALYZE)` first. Index filter, join and sort columns; avoid functions on indexed columns (`WHERE YEAR(d)=...`), leading wildcards (`LIKE '%x'`), `SELECT *`, and N+1 queries. Select only needed rows, paginate by keyset, update statistics, batch writes.
 ! Measure with EXPLAIN before changing anything.
 
 ## Scaling a Database: Pooling, Replication, Partitioning, Sharding
+> Scale in order of cost: tune queries and indexes, cache, pool connections, add read replicas, partition, and shard only when you must.
 - **Connection pooling** (HikariCP, PgBouncer): reuse connections; size about `cores*2 + disks`.
 - **Replication:** read replicas for read scale and failover (lag means stale reads). **Partitioning:** split one table by range/hash/list inside one DB (pruning, easier archiving). **Sharding:** split data across servers by a shard key (write scale; cross-shard joins are hard).
 - Scaling path: indexes, query tuning, cache, pool, read replicas, partitioning, then sharding.
@@ -711,6 +717,7 @@ SELECT customer_id FROM orders GROUP BY customer_id HAVING COUNT(DISTINCT DATE_T
 ### Classic Interview Queries
 
 ## Second Highest Salary
+> The classic: use a subquery for the max below the max, or `DENSE_RANK() = 2` which generalises to the Nth highest.
 ```sql
 SELECT MAX(salary) FROM employees
 WHERE salary < (SELECT MAX(salary) FROM employees);          -- 120000
@@ -727,6 +734,7 @@ SELECT DISTINCT salary FROM (
 ! Find the max, then the max of everything below it.
 
 ## Find & Delete Duplicates
+> Find duplicates with `GROUP BY ... HAVING COUNT(*) > 1`; delete them keeping one with `ROW_NUMBER()` and removing rows numbered above 1.
 ```sql
 SELECT salary, COUNT(*) FROM employees
 GROUP BY salary HAVING COUNT(*) > 1;            -- 120000 appears 2 times
@@ -736,6 +744,7 @@ GROUP BY salary HAVING COUNT(*) > 1;            -- 120000 appears 2 times
 ! GROUP BY the duplicate column, HAVING COUNT(*) > 1.
 
 ## Highest Salary in Each Department
+> Rank within each department with a window function (`RANK() OVER (PARTITION BY dept ORDER BY salary DESC)`) and keep rank 1.
 ```sql
 SELECT dept_id, name, salary FROM (
   SELECT dept_id, name, salary,
@@ -747,6 +756,7 @@ SELECT dept_id, name, salary FROM (
 ! PARTITION BY = restart the ranking for each department.
 
 ## Employees Earning More Than Their Manager
+> A **self join**: join the employee table to itself on the manager id and compare the two salaries.
 ```sql
 SELECT e.name, e.salary, m.name AS manager, m.salary AS manager_salary
 FROM employees e JOIN employees m ON e.manager_id = m.emp_id
@@ -756,6 +766,7 @@ WHERE e.salary > m.salary;       -- Karan 115000 > John 110000
 ! Self join, then compare the two columns.
 
 ## Count Employees per Department (incl. empty)
+> Use a **LEFT JOIN** from departments and `COUNT(e.id)` (not `COUNT(*)`), so empty departments show zero.
 ```sql
 SELECT d.name, COUNT(e.emp_id) AS staff
 FROM departments d LEFT JOIN employees e ON e.dept_id = d.dept_id
@@ -766,6 +777,7 @@ GROUP BY d.name ORDER BY staff DESC;
 ! LEFT JOIN keeps empty departments; COUNT the joined column, not *.
 
 ## Dialect Differences
+> The same idea is spelled differently per database (limit, identity, date functions). Name the dialect you are using in the interview.
 ```text
 task         MySQL           PostgreSQL     SQL Server   Oracle
 first n      LIMIT n         LIMIT n        TOP n        FETCH FIRST n
@@ -808,6 +820,7 @@ boolean             TINYINT(1)                        true BOOLEAN type
 - **ACID:** atomicity, consistency, isolation, durability.
 
 ## Gaps-and-Islands & Classic Problems
+> **Gaps and islands**: group consecutive values by subtracting a `ROW_NUMBER()`, so each unbroken run shares the same key.
 ```sql
 -- consecutive login streaks: group by (date - row_number)
 SELECT user_id, MIN(d) AS start, MAX(d) AS stop, COUNT(*) AS days

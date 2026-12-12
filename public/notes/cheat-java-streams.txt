@@ -80,6 +80,7 @@ words.stream().flatMap(w -> w.chars().mapToObj(c -> (char) c)).distinct();
 ! One-to-one is map; one-to-many-then-flatten is flatMap.
 
 ## Creating Streams
+> A stream is a **pipeline over a source**: collection, array, generator or range. It does nothing until a terminal operation runs.
 - From collections: `list.stream()`, `map.entrySet().stream()`.
 - From values and arrays: `Stream.of(a, b, c)`, `Arrays.stream(arr)`, `IntStream.range(0, 10)` (end exclusive), `rangeClosed`.
 - Generated: `Stream.iterate(1, x -> x * 2).limit(10)`, `Stream.iterate(0, i -> i < 10, i -> i + 1)`, `Stream.generate(UUID::randomUUID).limit(5)`.
@@ -101,6 +102,7 @@ int total = orders.stream().mapToInt(Order::qty).sum();       // prefer the spec
 ### Collectors
 
 ## toList, toSet, toMap
+> Collecting turns a stream back into a data structure. `toMap` needs a **merge function** when keys can repeat, or it throws.
 ```java
 List<String> a = s.toList();                                  // Java 16: unmodifiable
 List<String> b = s.collect(Collectors.toList());              // mutable in practice, no guarantee
@@ -128,6 +130,7 @@ Map<Boolean, List<Employee>> seniors = emps.stream().collect(partitioningBy(e ->
 ! groupingBy = SQL GROUP BY; the downstream collector is the aggregate.
 
 ## joining, counting, summarizing, teeing
+> Collectors for common reductions: join text, count, compute min/max/average/sum in one pass, or split one stream into two results with `teeing`.
 ```java
 String csv = names.stream().collect(joining(", ", "[", "]"));     // [a, b, c]
 IntSummaryStatistics st = nums.stream().mapToInt(i -> i).summaryStatistics();
@@ -140,6 +143,7 @@ double range = nums.stream().collect(teeing(                     // Java 12
 ### Sorting, Optional & Primitives
 
 ## Sorting with Comparator
+> Build sorts with `Comparator.comparing(...).thenComparing(...)`; reverse one key with `reversed()` or `Comparator.reverseOrder()`.
 ```java
 emps.stream().sorted(Comparator.comparing(Employee::dept)
         .thenComparing(Employee::salary, Comparator.reverseOrder())
@@ -186,6 +190,7 @@ List<Integer> boxed = IntStream.range(0, 5).boxed().toList();
 ! Measure first: parallel is often slower.
 
 ## Common Stream Mistakes
+> Most stream bugs come from **side effects, reuse and misusing `peek`**. Keep the pipeline pure.
 - Side effects in `map` or `filter` (modifying outside lists): use a collector instead.
 - `peek` for logic: it is for debugging and may not run (e.g. `count()` can skip it).
 - Reusing a stream: build a new one or keep a `Supplier<Stream<T>>`.
@@ -195,6 +200,7 @@ List<Integer> boxed = IntStream.range(0, 5).boxed().toList();
 ! Streams should read like a query: no side effects.
 
 ## Stream vs Loop
+> Streams are declarative and read well for transforms and grouping; plain loops win for early exits, tiny hot paths and complex state.
 - Stream: declarative, composable, easy grouping and parallelism; slightly slower for tiny hot loops and harder to debug.
 - Loop: clearer for early exits with complex state, checked exceptions, or mutating several variables.
 ? Are streams faster than loops? → Not usually for small or simple work: they add some overhead. They win on readability, and parallel streams can win on large CPU-heavy data.
@@ -203,6 +209,7 @@ List<Integer> boxed = IntStream.range(0, 5).boxed().toList();
 ### Classic Stream Coding Questions
 
 ## Frequency, Duplicates, First Non-Repeated
+> The standard interview patterns using `groupingBy` with `counting()`, then filtering the map entries.
 ```java
 Map<Character, Long> freq = s.chars().mapToObj(c -> (char) c)
     .collect(groupingBy(identity(), LinkedHashMap::new, counting()));
@@ -214,6 +221,7 @@ List<Integer> dups = nums.stream().filter(n -> !seen.add(n)).distinct().toList()
 ! `LinkedHashMap::new` keeps first-seen order for "first non-repeated".
 
 ## Second Highest, Top N, Max by Group
+> Sort-and-skip for small data, a heap for large data, and `groupingBy` with `maxBy` for the best item per group.
 ```java
 Optional<Integer> second = nums.stream().distinct()
     .sorted(Comparator.reverseOrder()).skip(1).findFirst();
@@ -225,6 +233,7 @@ Map<String, Employee> topByDept = emps.stream().collect(toMap(Employee::dept, e 
 ! "Nth highest" = distinct, sort descending, skip N-1, findFirst.
 
 ## Strings, Joins and Transforms
+> Treat strings as streams of characters or words: split, map, reverse and join, then collect.
 ```java
 String reversed = Arrays.stream(sentence.split(" ")).map(w -> new StringBuilder(w).reverse())
     .collect(joining(" "));

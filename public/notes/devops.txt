@@ -1,4 +1,4 @@
-# 01 | DevOps Essentials | Git, Maven, Docker, CI/CD, Kubernetes and AWS on one page: what each is for, the commands you run, and the questions a full-stack interview asks. Use Self-test to check yourself. | DevOps on one page
+# 01 | Git, Maven, CI/CD & AWS | The delivery toolchain on one page: Git workflows, Maven builds, CI/CD pipelines and AWS fundamentals, with the commands you run and the questions a full-stack interview asks. Docker and Kubernetes have their own sheets. | Delivery toolchain
 
 ### Git: Basics
 
@@ -12,6 +12,7 @@ git fetch / git pull  <-  remote       git checkout/switch/restore  ->  working 
 ! Three areas: working, staged, committed.
 
 ## Everyday Commands
+> The daily Git loop is: **pull, branch, change, stage, commit, push**. Know what each command touches: working tree, staging area or history.
 ```bash
 git clone <url>        git status         git diff / git diff --staged
 git add -p             git commit -m "msg"        git log --oneline --graph --all
@@ -31,6 +32,7 @@ git rebase -i HEAD~3                      # squash, reword, reorder
 ! Rebase your private branch; merge shared ones.
 
 ## Resolving Conflicts
+> A conflict means two changes touched the same lines. Git marks both sides; you choose the result, stage it and continue the merge or rebase.
 - Git marks conflicts with `<<<<<<<`, `=======`, `>>>>>>>`. Edit the file, `git add` it, then `git merge --continue` or `git rebase --continue`. Abort with `--abort`.
 - Prevent: small PRs, frequent `pull --rebase`.
 ! Conflicts are normal; keep changes small.
@@ -38,6 +40,7 @@ git rebase -i HEAD~3                      # squash, reword, reorder
 ### Git: Undoing Things
 
 ## Undo Recipes
+> The right undo depends on **where the change is**: working tree, staging area, a local commit or a pushed commit.
 ```bash
 git restore file                 # discard working changes        git restore --staged file   # unstage
 git commit --amend               # fix last commit (not if pushed)
@@ -49,6 +52,7 @@ git reflog                       # find "lost" commits, then git reset --hard <h
 ! Shared branch: `revert`. Local mess: `reset`. Panic: `reflog`.
 
 ## Stash, Cherry-pick, Bisect
+> Three rescue tools: **stash** parks unfinished work, **cherry-pick** copies one commit, **bisect** binary-searches history for the commit that broke something.
 ```bash
 git stash -u && git stash pop        # park changes        git cherry-pick <hash>   # copy one commit
 git bisect start; git bisect bad; git bisect good <hash>     # binary search for the bug-causing commit
@@ -56,30 +60,36 @@ git bisect start; git bisect bad; git bisect good <hash>     # binary search for
 ! Stash to switch tasks, cherry-pick for hotfixes, bisect for regressions.
 
 ## Reset vs Revert vs Checkout
+> **reset** moves the branch (rewrites history), **revert** adds an undo commit (safe on shared branches), **restore/checkout** changes files. Never rewrite pushed history.
 - `reset` moves the branch pointer (rewrites history). `revert` adds an inverse commit. `restore/checkout` change files or HEAD.
 ! Reset rewrites; revert records.
 
 ### Git: Collaboration
 
 ## Branching Strategies
+> Pick the branching model by release style: **trunk-based / GitHub Flow** for continuous delivery, **Git Flow** for scheduled releases.
 - **GitHub Flow:** short feature branches + PR into `main`. **Git Flow:** `main`, `develop`, release/hotfix branches. **Trunk-based:** tiny commits to main with feature flags (best for CI/CD).
 ! Pick the simplest strategy the team can follow.
 
 ## .gitignore, Tags, Hooks
+> Housekeeping: `.gitignore` keeps junk out, **tags** mark releases, **hooks** run scripts at Git events (lint before commit).
 - `.gitignore` for build output and secrets (does not untrack files already committed: `git rm --cached`). **Tags** mark releases (`git tag -a v1.2.0 -m ""`). **Hooks** (pre-commit) lint and test.
 ! Never commit secrets; if you do, rotate them.
 
 ## Fork, Pull Request, Code Review
+> The collaboration loop: branch, push, open a **pull request**, get review, merge. Small PRs get reviewed and merged faster.
 - Fork -> branch -> push -> PR -> review -> squash/merge. Good PR: small, described, tests included, linked issue.
 ! A PR is a conversation, not a dump.
 
 ### Git: More
 
 ## Internals, Submodules & Worktrees
+> Git is a content-addressed store of **blobs, trees and commits**. Branches are just movable pointers to commits.
 - Objects: **blob** (file), **tree** (directory), **commit**, **tag**, stored by SHA. `git cat-file -p <hash>`. `git worktree add ../hotfix main` checks out another branch in a new folder; **submodules** pin another repo at a commit; `git clean -fd` removes untracked files; `git blame` / `git log -S"text"` find history.
 ! Branches are 41-byte files pointing at a commit.
 
 ## Signed Commits & Large Repos
+> Signing proves who made a commit; **Git LFS**, shallow and partial clones keep large repositories manageable.
 - Sign with `git commit -S` (GPG/SSH) for verified badges; **Git LFS** stores large binaries; shallow clone `--depth 1`; sparse checkout for monorepos; `.gitattributes` for line endings.
 ! Use LFS for assets, not git history.
 
@@ -104,6 +114,7 @@ src/main/java      src/main/resources      src/test/java      src/test/resources
 ! Standard layout, one pom, everything else is automatic.
 
 ## Minimal pom.xml
+> The POM declares **coordinates** (group, artifact, version), **dependencies**, and build configuration. Maven follows convention over configuration.
 ```xml
 <project>
   <modelVersion>4.0.0</modelVersion>
@@ -126,6 +137,7 @@ src/main/java      src/main/resources      src/test/java      src/test/resources
 ### Maven: Build
 
 ## Lifecycle & Phases
+> Maven runs **phases in order**; running a phase runs every phase before it. `mvn package` also validates, compiles and tests.
 ```text
 validate -> compile -> test -> package -> verify -> install -> deploy      (clean lifecycle: clean)
 ```
@@ -134,6 +146,7 @@ validate -> compile -> test -> package -> verify -> install -> deploy      (clea
 ! `mvn clean install` is the daily driver.
 
 ## Commands
+> The handful you use daily: clean, test, package, install, verify and dependency inspection.
 ```bash
 mvn clean install            mvn test            mvn package -DskipTests      mvn -q verify
 mvn -pl service -am install  # build one module and what it needs      mvn dependency:tree      mvn -o ... # offline
@@ -142,10 +155,12 @@ mvn test -Dtest=OrderServiceTest#create       mvn versions:display-dependency-up
 ! `dependency:tree` solves most "which version?" mysteries.
 
 ## Dependency Scopes
+> The **scope** says when a dependency is on the classpath: compile and runtime, test only, or supplied by the container.
 - **compile** (default, everywhere), **provided** (compile only, runtime supplied: servlet API), **runtime** (not needed to compile: JDBC driver), **test** (tests only), **import** (BOM in dependencyManagement).
 ! Pick the narrowest scope.
 
 ## Transitive Dependencies & Conflicts
+> Your dependencies bring their own. When versions clash Maven picks the **nearest** declaration; fix surprises with `dependency:tree` and exclusions.
 - Dependencies pull in their own dependencies. On version conflicts Maven picks the **nearest** definition (shortest path), then first declared.
 - Fix with `dependencyManagement`, `<exclusions>`, or a **BOM** (e.g. `spring-boot-dependencies`).
 ```xml
@@ -157,6 +172,7 @@ mvn test -Dtest=OrderServiceTest#create       mvn versions:display-dependency-up
 ### Maven: Structure
 
 ## Plugins & Goals
+> Maven itself does nothing; **plugins** do the work. A **goal** is one task of a plugin, bound to a lifecycle phase.
 - Plugins do the work; **goals** are tasks (`compiler:compile`). Common: `maven-compiler-plugin`, `surefire` (unit tests), `failsafe` (integration tests), `spring-boot-maven-plugin` (executable jar), `jacoco` (coverage).
 ```xml
 <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>
@@ -164,17 +180,20 @@ mvn test -Dtest=OrderServiceTest#create       mvn versions:display-dependency-up
 ! Phases are when; plugin goals are what.
 
 ## Parent POM, Modules & Profiles
+> Share configuration with a **parent POM**, split big builds into **modules**, and switch environments or settings with **profiles**.
 - **Inheritance:** child `<parent>` inherits dependencies, plugins, properties. **Multi-module:** parent with `<modules>` builds in dependency order. **Profiles** switch config (`-Pprod`).
 - **SNAPSHOT** = moving development version; releases are immutable.
 ! Parent for sharing, modules for splitting, profiles for environments.
 
 ## Maven vs Gradle
+> Maven is declarative and conventional; Gradle is scriptable and faster with incremental builds and caching.
 - Maven: XML, strict conventions, predictable. Gradle: Groovy/Kotlin DSL, faster incremental builds, more flexible. Both are fine; know one deeply.
 ! Maven is declarative, Gradle is programmable.
 
 ### Maven: More
 
 ## Settings, Repositories & Releases
+> Where dependencies come from and go: local repo, remote repos or mirrors, and how releases and snapshots are published.
 - `~/.m2/settings.xml` holds mirrors, server credentials and proxies. Repositories: local `~/.m2`, central, private (Nexus/Artifactory). Release: `maven-release-plugin` or CI bumping versions; `mvn versions:set -DnewVersion=1.2.0`. `mvn -T 4 package` builds in parallel. **Effective POM:** `mvn help:effective-pom`.
 ! `help:effective-pom` shows what Maven really uses.
 
@@ -189,122 +208,6 @@ mvn test -Dtest=OrderServiceTest#create       mvn versions:display-dependency-up
 ? Where are dependencies stored? → In the local repository `~/.m2/repository`, downloaded from Maven Central or configured remote repositories.
 
 
-### Docker: Core
-
-## Container vs VM
-> A **container** packages an app with its dependencies and shares the host **kernel**; a **VM** runs a full guest OS on a hypervisor. Containers start in seconds and are lightweight.
-- Isolation uses Linux **namespaces** (what a process sees) and **cgroups** (how much it can use).
-! Containers virtualize the OS, VMs virtualize the hardware.
-
-## Image, Container, Registry
-- **Image:** read-only, layered template. **Container:** running (or stopped) instance of an image with a writable layer. **Registry:** Docker Hub, ECR, GHCR.
-- Layers are cached; unchanged layers are reused.
-! Image = class, container = object.
-
-## Essential Commands
-```bash
-docker build -t app:1.0 .             docker run -d --name web -p 8080:80 -e ENV=prod app:1.0
-docker ps -a        docker logs -f web        docker exec -it web sh        docker stop web && docker rm web
-docker images       docker pull nginx         docker push user/app:1.0      docker system prune
-docker run --rm -v "$PWD":/app app:1.0      # remove container on exit, bind mount
-```
-! `-p host:container` maps a port; `-d` runs in the background.
-
-### Docker: Dockerfile
-
-## Writing a Dockerfile
-```dockerfile
-FROM eclipse-temurin:21-jre
-WORKDIR /app
-COPY target/app.jar app.jar
-EXPOSE 8080
-USER 1001
-ENTRYPOINT ["java", "-jar", "app.jar"]
-```
-- `RUN` executes at build time; `CMD` is the default command (overridable); `ENTRYPOINT` is the fixed executable; `COPY` over `ADD`.
-- Order layers from **least to most frequently changing** (copy dependency files first) for cache hits. Use `.dockerignore`.
-! Rarely changing layers first.
-
-## Multi-stage Builds
-```dockerfile
-FROM maven:3.9-eclipse-temurin-21 AS build
-WORKDIR /src
-COPY pom.xml .
-RUN mvn -q dependency:go-offline
-COPY src ./src
-RUN mvn -q package -DskipTests
-
-FROM eclipse-temurin:21-jre
-COPY --from=build /src/target/app.jar /app.jar
-ENTRYPOINT ["java", "-jar", "/app.jar"]
-```
-- Build tools stay in the build stage, so the final image is small and safer.
-! Build fat, ship thin.
-
-## Image Best Practices
-- Small base (`alpine`, `distroless`, `-slim`), pin versions (no `latest` in prod), run as **non-root**, no secrets in layers, one process per container, add a `HEALTHCHECK`, scan images (Trivy).
-! Small, pinned, non-root.
-
-### Docker: Runtime
-
-## Volumes & Data
-- Container filesystems are **ephemeral**. **Volume** (managed by Docker, best for data), **bind mount** (host path, dev), **tmpfs** (memory).
-```bash
-docker volume create pgdata && docker run -v pgdata:/var/lib/postgresql/data postgres:16
-```
-! Data you care about lives in a volume.
-
-## Networking
-- **bridge** (default, containers talk by name on user-defined networks), **host** (shares host network), **none**. Publish ports with `-p`.
-- Containers on the same user-defined network resolve each other by **service name**.
-! `localhost` inside a container is the container itself.
-
-## Docker Compose
-```yaml
-services:
-  api:
-    build: .
-    ports: ["8080:8080"]
-    environment: [SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/app]
-    depends_on: { db: { condition: service_healthy } }
-  db:
-    image: postgres:16
-    environment: { POSTGRES_PASSWORD: secret }
-    volumes: [pgdata:/var/lib/postgresql/data]
-    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 5s }
-volumes: { pgdata: {} }
-```
-- `docker compose up -d`, `down -v`, `logs -f`, `ps`.
-! One YAML for your whole local stack.
-
-## Debugging & Cleanup
-- `docker logs`, `docker inspect`, `docker stats`, `docker exec -it <c> sh`. Exit code 137 = killed (often OOM). Clean with `docker system prune -a`.
-! Read logs first, then exec in.
-
-### Docker: More
-
-## Security, Limits & Registries
-```bash
-docker run --memory=512m --cpus=1 --read-only --cap-drop=ALL --user 1001 app
-docker login ghcr.io && docker tag app ghcr.io/me/app:1.0 && docker push ghcr.io/me/app:1.0
-docker buildx build --platform linux/amd64,linux/arm64 -t me/app --push .
-```
-- Never mount `docker.sock` into containers, scan images, use secrets (BuildKit `--mount=type=secret`) not `ENV`, set resource limits, pin by digest.
-! Least privilege: non-root, read-only, no extra capabilities.
-
-### Docker: Must-Know Questions
-
-## Docker Questions
-? Image vs container? → An image is an immutable layered template; a container is a running instance with a writable layer.
-? CMD vs ENTRYPOINT? → ENTRYPOINT sets the executable that always runs; CMD supplies default arguments that `docker run` can override. Together they compose the final command.
-? How do you keep data after a container is removed? → Use named volumes or bind mounts.
-? Why multi-stage builds? → They keep compilers and build tools out of the final image, making it smaller and more secure.
-? How do containers talk to each other? → Through a user-defined network using service names as DNS, or via published ports from the host.
-? How do you reduce image size? → Slim base images, multi-stage builds, combine and clean layers, `.dockerignore`.
-
-
-
-
 ### CI/CD: Concepts
 
 ## CI vs Continuous Delivery vs Deployment
@@ -313,6 +216,7 @@ docker buildx build --platform linux/amd64,linux/arm64 -t me/app --push .
 ! Delivery = ready to ship; Deployment = shipped.
 
 ## Typical Pipeline
+> A pipeline is a series of automated gates between a commit and production: build, test, scan, package, deploy.
 ```text
 commit -> build -> unit tests -> static analysis / security scan -> package (jar/image)
        -> publish artifact -> deploy to staging -> integration/e2e tests -> approve -> deploy to prod -> monitor
@@ -323,6 +227,7 @@ commit -> build -> unit tests -> static analysis / security scan -> package (jar
 ### CI/CD: Tools
 
 ## GitHub Actions
+> Workflows are YAML files: **events** trigger **jobs**, which run **steps** on runners. Reuse with actions and caching.
 ```yaml
 name: ci
 on: { push: { branches: [main] }, pull_request: {} }
@@ -342,6 +247,7 @@ jobs:
 ! Event triggers a workflow; workflow has jobs; jobs have steps.
 
 ## Jenkins
+> A self-hosted automation server; pipelines are defined in a `Jenkinsfile` with stages and agents.
 ```groovy
 pipeline {
   agent any
@@ -356,27 +262,32 @@ pipeline {
 ! Keep the pipeline in the repo, not in the UI.
 
 ## Vercel / Render / Cloud Deploys
+> Platform-as-a-service deploys straight from Git: push to build and ship, with preview deployments per pull request.
 - **Vercel:** Git push gives preview deploys per PR and production on main (great for Next.js). **Render:** web services, workers, cron, managed Postgres from a repo. Environment variables set per environment.
 ! Preview deploys per PR speed up reviews.
 
 ### CI/CD: Delivery
 
 ## Deployment Strategies
+> How to release without downtime and with a fast way back: **rolling, blue/green, canary** and **feature flags**.
 - **Rolling:** replace instances gradually. **Blue/green:** two environments, switch traffic instantly, instant rollback. **Canary:** send a small % to the new version first. **Feature flags:** deploy code dark, release by toggle.
 - Always have a **rollback** plan and **health checks**.
 ! Canary limits blast radius; blue/green limits downtime.
 
 ## Secrets & Security in Pipelines
+> Pipelines hold the keys to production. Keep secrets out of code, use short-lived credentials and scan dependencies and images.
 - Store secrets in the CI secret store or a vault, never in the repo; least-privilege tokens; prefer short-lived **OIDC** credentials to cloud. Scan dependencies (Dependabot, Snyk), images (Trivy), code (SAST), secrets (gitleaks). Pin action versions.
 ! A leaked CI secret is a production breach.
 
 ## Pipeline Best Practices
+> Fast feedback, repeatable builds and safe deploys: keep pipelines quick, cache dependencies and build once, promote the same artifact.
 - Fast (under ~10 min), deterministic, cache dependencies, run tests in parallel, **branch protection** requiring green checks and reviews, version artifacts with the commit SHA, notify on failure, infrastructure as code (Terraform).
 ! A flaky test is a bug in the pipeline; fix or quarantine it.
 
 ### CI/CD: More
 
 ## Matrix, Caching, Reusable Workflows & IaC
+> Advanced CI: run a **matrix** of versions in parallel, **cache** dependencies, share **reusable workflows** and manage infrastructure as code.
 ```yaml
 strategy: { matrix: { java: [17, 21], os: [ubuntu-latest, windows-latest] } }
 - uses: actions/cache@v4
@@ -394,106 +305,6 @@ strategy: { matrix: { java: [17, 21], os: [ubuntu-latest, windows-latest] } }
 ? How do you roll back a bad release? → Redeploy the previous artifact version (immutable, tagged), switch blue/green back, or turn off the feature flag.
 ? What is a pipeline as code? → Defining the pipeline in a versioned file (Jenkinsfile, workflow YAML) alongside the application code.
 ? Why build the artifact once? → So the exact thing tested in staging is what runs in production.
-
-### Kubernetes: Architecture
-
-## What is Kubernetes?
-> An open-source **container orchestrator**: it schedules containers onto machines, keeps the **desired state** (self-healing), scales, rolls out updates and load-balances.
-- **Control plane:** `kube-apiserver` (front door), `etcd` (cluster state), `scheduler` (picks a node), `controller-manager` (reconciles state).
-- **Worker node:** `kubelet` (runs pods), `kube-proxy` (networking), a container runtime (containerd).
-! You declare what you want; controllers make it true.
-
-## Core Objects
-- **Pod:** smallest unit, one or more containers sharing network and storage; ephemeral. **ReplicaSet:** keeps N pods alive. **Deployment:** manages ReplicaSets, rolling updates and rollback.
-- **Service:** stable IP/DNS in front of pods. **Ingress:** HTTP routing into the cluster. **ConfigMap/Secret:** configuration. **Namespace:** logical isolation.
-- **StatefulSet** (stable identity, storage), **DaemonSet** (one per node), **Job/CronJob** (batch).
-! You almost never create bare pods; you create Deployments.
-
-### Kubernetes: YAML & kubectl
-
-## Deployment + Service YAML
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata: { name: api }
-spec:
-  replicas: 3
-  selector: { matchLabels: { app: api } }
-  template:
-    metadata: { labels: { app: api } }
-    spec:
-      containers:
-        - name: api
-          image: myrepo/api:1.0
-          ports: [{ containerPort: 8080 }]
-          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 512Mi } }
-          readinessProbe: { httpGet: { path: /actuator/health, port: 8080 } }
----
-apiVersion: v1
-kind: Service
-metadata: { name: api }
-spec: { selector: { app: api }, ports: [{ port: 80, targetPort: 8080 }], type: ClusterIP }
-```
-! Labels and selectors are how everything finds everything.
-
-## kubectl Cheat Sheet
-```bash
-kubectl apply -f app.yaml          kubectl get pods -o wide        kubectl describe pod <p>
-kubectl logs -f <pod>              kubectl exec -it <pod> -- sh    kubectl port-forward svc/api 8080:80
-kubectl scale deploy api --replicas=5     kubectl rollout status deploy/api
-kubectl rollout undo deploy/api    kubectl delete -f app.yaml      kubectl config use-context <ctx>
-```
-! `describe` tells you why a pod is stuck.
-
-### Kubernetes: Running Apps
-
-## Services & Networking
-- **ClusterIP** (internal, default), **NodePort** (port on every node), **LoadBalancer** (cloud LB). **Ingress** routes by host/path to services.
-- Pods get their own IP; inside the cluster use the **service DNS name** (`api.default.svc.cluster.local`).
-! Pods die and change IPs; Services don't.
-
-## Config, Secrets, Storage
-```yaml
-envFrom: [{ configMapRef: { name: app-config } }, { secretRef: { name: app-secret } }]
-```
-- Secrets are base64, **not encrypted by default**; enable encryption at rest or use an external vault. Storage: **PV/PVC** with a StorageClass.
-! Never bake config or secrets into the image.
-
-## Probes, Resources, Autoscaling
-- **Liveness:** restart if dead. **Readiness:** receive traffic only when ready. **Startup:** for slow starts.
-- **requests** (scheduling) vs **limits** (cap; exceeding memory = OOMKilled). **HPA** scales pods on CPU/custom metrics.
-! Readiness gates traffic, liveness restarts.
-
-## Rolling Updates & Rollback
-- Default strategy is **RollingUpdate** (`maxSurge`, `maxUnavailable`) giving zero downtime; `kubectl rollout undo` reverts. Advanced: blue/green, canary.
-! Good readiness probes make rolling updates safe.
-
-## Troubleshooting
-```text
-Pending           -> no node fits (resources, taints, PVC)       ImagePullBackOff -> wrong image/credentials
-CrashLoopBackOff -> app crashes: kubectl logs --previous         OOMKilled        -> raise memory limit or fix leak
-```
-! describe, logs, events, in that order.
-
-### Kubernetes: More
-
-## Helm, RBAC, Ingress & Scheduling
-- **Helm:** package manager (charts, `values.yaml`, `helm install/upgrade/rollback`). **RBAC:** `Role`/`ClusterRole` + `RoleBinding`; ServiceAccounts for pods. **Ingress controller** (nginx) terminates TLS and routes by host/path. **Scheduling:** nodeSelector, affinity, taints and tolerations, `PodDisruptionBudget`, `NetworkPolicy` to restrict traffic.
-```bash
-helm upgrade --install api ./chart -f values-prod.yaml      kubectl auth can-i delete pods
-```
-! Helm packages YAML; RBAC limits who does what.
-
-### Kubernetes: Must-Know Questions
-
-## Kubernetes Questions
-? Pod vs Deployment? → A pod runs containers; a Deployment declaratively manages replicated pods with rolling updates and rollback.
-? How does a Service route traffic? → It selects pods by label and load-balances across their IPs behind a stable virtual IP/DNS name.
-? ClusterIP vs NodePort vs LoadBalancer? → Internal only; exposed on each node's port; a cloud load balancer in front, respectively.
-? What happens when a pod crashes? → The kubelet restarts the container; if the pod is gone the ReplicaSet creates a new one to match the desired replica count.
-? Liveness vs readiness probe? → Liveness restarts an unhealthy container; readiness removes it from Service endpoints until it can serve.
-? What is etcd? → The consistent key-value store holding all cluster state.
-
 
 ### AWS: Foundations
 
@@ -513,6 +324,7 @@ helm upgrade --install api ./chart -f values-prod.yaml      kubectl auth can-i d
 ### AWS: Compute
 
 ## EC2, Auto Scaling, ELB
+> The classic compute trio: **EC2** servers, an **Auto Scaling group** that adds or removes them with load, and a **load balancer** in front.
 - **EC2:** virtual servers (instance types, AMIs, key pairs, security groups, EBS volumes). Pricing: on-demand, reserved/savings plans, **spot** (cheap, interruptible).
 - **Auto Scaling Group** adds/removes instances by load; **ELB** (ALB for HTTP L7, NLB for TCP L4) distributes traffic and health-checks.
 ! ALB + ASG across AZs is the classic scalable web tier.
@@ -523,6 +335,7 @@ helm upgrade --install api ./chart -f values-prod.yaml      kubectl auth can-i d
 ! Short, event-driven, spiky workloads fit Lambda.
 
 ## Containers: ECS, EKS, Fargate
+> Run containers on AWS: **ECS** (AWS-native), **EKS** (managed Kubernetes), **Fargate** (no servers to manage).
 - **ECS** (AWS-native orchestration), **EKS** (managed Kubernetes), **Fargate** (serverless containers, no nodes to manage), **ECR** (image registry).
 ! Fargate = containers without servers.
 
@@ -534,25 +347,30 @@ helm upgrade --install api ./chart -f values-prod.yaml      kubectl auth can-i d
 ! S3 for objects, EBS for a disk, EFS for shared files.
 
 ## Databases
+> Choose by access pattern: **RDS/Aurora** for relational, **DynamoDB** for key-value at scale, **ElastiCache** for caching.
 - **RDS** (managed MySQL/Postgres/etc., Multi-AZ for failover, read replicas for scale), **Aurora** (faster cloud-native), **DynamoDB** (serverless key-value/document, single-digit ms), **ElastiCache** (Redis/Memcached), **Redshift** (data warehouse).
 ! RDS for relational, DynamoDB for massive key-value scale.
 
 ## Messaging: SQS, SNS, EventBridge
+> Decouple services: **SQS** queues work, **SNS** fans out notifications, **EventBridge** routes events by rules.
 - **SQS:** queue (decouple, buffer; standard vs FIFO; dead-letter queue). **SNS:** pub/sub fan-out to many subscribers. **EventBridge:** event bus with rules. Common: **SNS -> multiple SQS** fan-out.
 ! Queue for work, topic for broadcast.
 
 ### AWS: Network & Ops
 
 ## VPC & Networking
+> A **VPC** is your private network: public subnets reach the internet gateway, private subnets go out through NAT, and security groups act as firewalls.
 - **VPC:** your private network with **subnets** (public: route to Internet Gateway; private: via **NAT gateway**), route tables, **security groups** (stateful, instance level, allow rules) and **NACLs** (stateless, subnet level).
 - **Route 53** (DNS), **CloudFront** (CDN), **API Gateway**.
 ! Web tier public, app and DB tiers private.
 
 ## Monitoring & IaC
+> See what happens with **CloudWatch** (metrics, logs, alarms), **CloudTrail** (who did what) and define infrastructure as code with CloudFormation or Terraform.
 - **CloudWatch** (metrics, logs, alarms), **CloudTrail** (API audit log), **X-Ray** (tracing). **CloudFormation / CDK / Terraform** for infrastructure as code. **Secrets Manager / Parameter Store** for secrets.
 ! CloudWatch = what's happening; CloudTrail = who did it.
 
 ## Typical Architecture
+> The standard web architecture on AWS: DNS, CDN, load balancer, app tier in private subnets across zones, a managed database and a cache.
 ```text
 Route 53 -> CloudFront -> ALB (public subnets, 2 AZs) -> ASG/ECS (private subnets) -> RDS Multi-AZ + ElastiCache
                                    S3 for static files/uploads   SQS + Lambda for async work   CloudWatch alarms
@@ -562,6 +380,7 @@ Route 53 -> CloudFront -> ALB (public subnets, 2 AZs) -> ASG/ECS (private subnet
 ### AWS: More
 
 ## Cost, Reliability & Other Services
+> Beyond building it: design for failure across AZs, control cost, and apply the **Well-Architected** pillars.
 - **Well-Architected pillars:** operational excellence, security, reliability, performance, cost, sustainability. Cost: right-size, savings plans/spot, S3 lifecycle, turn off idle resources, budgets and alerts. **DR strategies:** backup/restore, pilot light, warm standby, multi-site (RTO/RPO). Others: **Cognito** (auth), **KMS** (keys), **Step Functions** (workflows), **Kinesis** (streams), **Athena** (SQL on S3), **ECR**, **Systems Manager**.
 ! Design for failure; tag everything for cost.
 

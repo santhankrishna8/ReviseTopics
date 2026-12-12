@@ -23,6 +23,7 @@ define "good" (checkable criteria) → dataset (50 to 200 real + edge cases, tag
 ! Measure, change one thing, measure again.
 
 ## What to Measure
+> Measure **what the product must do**: correctness, groundedness, format, safety, latency and cost, each with a concrete metric.
 - **Quality** (task success, correctness, faithfulness), **safety** (harmful output, leaks, injection), **format** (valid JSON, schema), **latency**, **cost** per task, and **user experience** (tone, helpfulness).
 - Report metrics **per slice** (language, category, difficulty), because an average hides a broken segment.
 - **Offline** evals run on a fixed dataset before release. **Online** evals watch real traffic after release. You need both.
@@ -41,6 +42,7 @@ define "good" (checkable criteria) → dataset (50 to 200 real + edge cases, tag
 ### Graders
 
 ## Types of Graders
+> Three ways to score an output: **code** (exact checks), **LLM-as-judge** (rubric-based model scoring) and **humans** (ground truth for the hard cases).
 | Grader | How it scores | Use for |
 |---|---|---|
 | Code | Exact match, regex, JSON Schema, run the code or SQL, check final state | Anything checkable: the default choice |
@@ -51,6 +53,7 @@ define "good" (checkable criteria) → dataset (50 to 200 real + edge cases, tag
 ! Cheapest reliable grader that measures the thing.
 
 ## Prefer Code Graders
+> Whenever an answer can be checked by code (exact match, schema, tests passing), use that: it is cheap, fast and deterministic.
 - **Deterministic, free, fast, and debuggable.** Reach for them first: valid JSON, schema match, the right tool called with the right arguments, SQL returns the expected rows, the code passes unit tests, the answer contains the key facts or excludes forbidden text.
 - For classification use **precision, recall, F1** per class and a confusion matrix, not only accuracy.
 - Text overlap metrics (**BLEU, ROUGE**) are weak for open-ended generation. Embedding similarity (**BERTScore**) is better but still coarse.
@@ -67,6 +70,7 @@ define "good" (checkable criteria) → dataset (50 to 200 real + edge cases, tag
 ! A judge is another model. Test it like one.
 
 ## Human Evaluation
+> Humans are the ground truth, but slow and inconsistent. Use clear rubrics, several raters and measure their **agreement**.
 - Experts follow a **rubric**, ideally **blind** to which system produced each output, and **pairwise** (A vs B) is more reliable than absolute scores.
 - Measure **inter-annotator agreement** (Cohen's or Fleiss' kappa). Low agreement means the rubric is unclear, not that the humans are wrong.
 - Use humans to **calibrate judges** and to review samples from production, not to grade every run.
@@ -89,6 +93,7 @@ bad answer → was the right chunk retrieved?
 ! Wrong chunk or wrong use of the right chunk.
 
 ## Agent Evals: Outcome and Trajectory
+> For agents, score the **final result** and the **path** taken (tool choices, steps, safety), across many runs because behaviour varies.
 - **Outcome**: did it reach the right **final state** (record created, tests pass, correct answer)? Check the state, not the transcript.
 - **Trajectory**: right tools, right arguments, sensible steps, no loops, no unsafe calls. Plus efficiency: tokens, cost, latency.
 - **pass@k**: at least one of k attempts succeeds (capability). **pass^k**: all k succeed (**reliability**, what production needs).
@@ -97,6 +102,7 @@ bad answer → was the right chunk retrieved?
 ! A 90% agent run 5 times in a row succeeds only about 59% of the time.
 
 ## Safety and Red-Teaming
+> Try to break your own system before users do: adversarial prompts, jailbreaks, data leakage and harmful requests, tracked as a test suite.
 - **Red-team**: jailbreaks, **direct and indirect prompt injection**, PII and secret leaks, harmful content, bias, tool misuse.
 - Track the **attack success rate** and **over-refusal** on benign prompts. A model that refuses everything is "safe" and useless.
 - Keep a regression set of past attacks and re-run it on every change.
@@ -116,6 +122,7 @@ n = 100 cases, p = 0.80  →  ±0.078  ≈  ±8 percentage points
 ! Small differences on small sets are noise.
 
 ## Comparing Two Versions
+> To decide if B beats A, run both on the **same test set** and look at the paired differences with enough samples to tell signal from noise.
 - Run both on the **same cases**; compare **per case** (paired): which flipped to pass, which flipped to fail. Look at regressions even when the average rises.
 - Use a paired test (McNemar) or a **bootstrap** confidence interval on the difference.
 - Decide on **quality, cost and latency** together, and on critical slices, not just the mean.
@@ -123,6 +130,7 @@ n = 100 cases, p = 0.80  →  ±0.078  ≈  ±8 percentage points
 ! Compare cases, not just averages.
 
 ## Evals in CI
+> Treat evals like tests: run a fast set on every change and a bigger set on release, with **thresholds that block** regressions.
 - A **fast suite** runs on every pull request that touches prompts, models, retrieval or tools; a larger suite runs nightly.
 - **Gate**: fail if the score drops below a threshold or regresses against the saved **baseline** by more than noise. Accept a new baseline deliberately.
 - Keep it affordable: small models, caching, parallel calls, tagged subsets (`--tag injection`).
@@ -131,6 +139,7 @@ n = 100 cases, p = 0.80  →  ±0.078  ≈  ±8 percentage points
 ! A prompt change is a code change: it needs a test.
 
 ## Online Evaluation and Monitoring
+> Offline tests miss real traffic. Monitor production with user feedback, sampled reviews, drift and quality metrics.
 - **Sample live traffic** and score it with a judge; collect **thumbs**, and **implicit signals** (retries, edits, abandonment, escalations).
 - **A/B test** changes, watch **drift** (new topics, new model versions), and alert on quality, cost and latency.
 - **Trace** every request: prompt version, retrieved IDs, tool calls, tokens. Send failures back into the dataset.
@@ -140,6 +149,7 @@ n = 100 cases, p = 0.80  →  ±0.078  ≈  ±8 percentage points
 ### Tools and Benchmarks
 
 ## Tooling Landscape
+> There are many eval and tracing tools (Ragas, promptfoo, LangSmith, Braintrust, OpenAI/Anthropic evals); choose by what you need to score and where you run it.
 | Tool | Good for |
 |---|---|
 | promptfoo | Config-driven prompt and model comparisons, CI |
@@ -150,6 +160,7 @@ n = 100 cases, p = 0.80  →  ±0.078  ≈  ±8 percentage points
 ! The tool matters less than having the dataset and the habit.
 
 ## Benchmarks to Know
+> Public benchmarks (MMLU, GPQA, SWE-bench, HumanEval and more) compare models in general, but they do not replace evals on **your** tasks.
 | Benchmark | Tests |
 |---|---|
 | MMLU, MMLU-Pro | Broad knowledge, multiple choice (MMLU is saturated) |
@@ -166,6 +177,7 @@ n = 100 cases, p = 0.80  →  ±0.078  ≈  ±8 percentage points
 ! Benchmarks shortlist models. Your evals choose.
 
 ## Contamination and Reading Model Cards
+> Benchmarks can leak into training data, inflating scores. Read model cards critically: what was measured, how and on what data.
 - **Contamination**: benchmark questions leaked into training data, inflating scores. **Saturation**: top models all score near the ceiling, so the benchmark no longer separates them.
 - Defences: **private or held-out** test sets, **dynamic** benchmarks (LiveBench, LiveCodeBench), and your own data.
 - Read model cards critically: which benchmark settings, few-shot or not, who ran it, and is it cherry-picked?

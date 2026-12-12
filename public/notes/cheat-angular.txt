@@ -175,6 +175,7 @@ export class Search {
 ! Smart = the chef; dumb = the waiter who just serves what's given.
 
 ## model() & Signal-Based Inputs/Outputs
+> Components can now declare inputs and outputs as **signals**: `input()`, `output()` and two-way `model()` replace decorators and `EventEmitter`.
 ```ts
 count = input.required<number>();        // signal input
 label = input('x', { alias: 'text' });
@@ -222,6 +223,7 @@ export class ProductPage {
 ! Ask your parent; if they don't have it, they ask theirs, up to the root.
 
 ## Resolution Modifiers & Migration
+> **Resolution modifiers** limit where dependency injection looks (self, skipSelf, optional). Migrate from NgModules gradually by importing modules into standalone components.
 - `inject(Service, { optional: true, self: true, skipSelf: true, host: true })` limit where DI looks. Migrate NgModules gradually: standalone components can import modules and vice versa; use `ng generate @angular/core:standalone`.
 ! `skipSelf` asks the parent injector.
 
@@ -296,6 +298,7 @@ exhaustMap  ignores new until done       login / submit button
 ! Leaving the room? Turn off the tap (unsubscribe).
 
 ## linkedSignal, resource & httpResource
+> Newer signal tools: **`linkedSignal`** (a writable derived value), **`resource`/`httpResource`** (async data as a signal with loading and error state).
 ```ts
 sel = linkedSignal(() => this.items()[0]);              // writable, resets when the source changes
 user = httpResource(() => `/api/users/${this.id()}`);   // .value(), .isLoading(), .error(), .reload()
@@ -359,6 +362,7 @@ export const authGuard: CanActivateFn = () =>
 ! Resolver = the waiter brings your food before you sit down.
 
 ## Router Events, ChangeDetectorRef & NgZone
+> Escape hatches for performance and routing: react to **router events**, control change detection with `markForCheck`, and run noisy handlers outside the zone.
 - `router.events` (`NavigationStart/End/Error`); `withComponentInputBinding()` binds route params to inputs. `cdr.markForCheck()` marks an OnPush path dirty; `detectChanges()` runs now; `ngZone.runOutsideAngular()` skips change detection for hot handlers.
 ! `markForCheck` for OnPush, `runOutsideAngular` for scroll handlers.
 
@@ -479,6 +483,7 @@ ngOnDestroy          cleanup: unsubscribe, clear timers
 ! Load less, check less, render less.
 
 ## Signal Forms, Zoneless & DestroyRef
+> Where Angular is heading: **signal forms**, **zoneless** change detection driven by signals and `DestroyRef` for cleanup without `ngOnDestroy`.
 - **Signal Forms** (newer API) bind form state to signals. **Zoneless:** `provideZonelessChangeDetection()`, change detection runs on signal changes and events, not zone.js patching.
 ```ts
 private destroyRef = inject(DestroyRef);
@@ -488,6 +493,7 @@ afterNextRender(() => measure());       // browser-only DOM work
 ! `takeUntilDestroyed` is the modern unsubscribe.
 
 ## SSR, Hydration & NgOptimizedImage
+> **SSR** renders HTML on the server for fast first paint and SEO, **hydration** reuses it on the client, and `NgOptimizedImage` fixes image loading and layout shift.
 - **SSR/prerender:** `ng add @angular/ssr`; server renders HTML for SEO and fast first paint. **Hydration** (`provideClientHydration()`, incremental hydration with `@defer`) reuses server DOM instead of rebuilding it. Avoid direct `window`/`document` on the server (use `afterNextRender` or `isPlatformBrowser`).
 ```html
 <img ngSrc="hero.jpg" width="800" height="400" priority />      <!-- lazy loading, srcset, prevents layout shift -->

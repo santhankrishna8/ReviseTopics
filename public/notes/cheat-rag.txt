@@ -40,6 +40,7 @@ QUERY   question → rewrite/route → hybrid search (with permission filter) �
 ! Same direction means same meaning.
 
 ## Choosing an Embedding Model
+> Shortlist from a leaderboard, then **test on your own queries**; the best public score is not always the best for your data.
 - Shortlist from the **MTEB** retrieval leaderboard, then **test on your own queries** (Recall@10, MRR). Leaderboards are not your data.
 - Weigh: **language coverage**, domain (code, legal, medical), **max input tokens**, **dimensions**, price per million tokens, latency, data residency, and whether it wants query/passage **prefixes**.
 - Typical picks: OpenAI `text-embedding-3-small` (cheap) or `-large`, Cohere, Voyage, Gemini (strong APIs); **BGE-M3**, E5, Qwen3-Embedding (open, self-host, multilingual).
@@ -49,6 +50,7 @@ QUERY   question → rewrite/route → hybrid search (with permission filter) �
 ! Test on your queries, not the leaderboard.
 
 ## Cost and Storage Math
+> Embedding cost is **tokens times price**; storage is **vectors times dimensions times 4 bytes**. Do the arithmetic before choosing.
 ```text
 embedding cost = chunks × tokens per chunk ÷ 1M × price per 1M tokens
 10M chunks × 500 tokens = 5B tokens → at $0.02/M ≈ $100   at $0.13/M ≈ $650   (batch pricing ≈ half)
@@ -84,6 +86,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ! Sort into rooms, then only search the closest rooms.
 
 ## Choosing a Vector Database
+> Pick by scale and operations: **pgvector** if you already use Postgres, a dedicated vector DB for scale, hybrid search and filtering.
 | Situation | Choice |
 |---|---|
 | Already on Postgres, under ~50M vectors, need joins and permissions | pgvector |
@@ -98,6 +101,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ! Pick the least new infrastructure that meets your scale.
 
 ## Metadata Filtering Done Right
+> Filter by tenant, permissions and date **inside the search**, not after, or you may return too few results or leak data.
 - **Pre-filtering** applies the filter **during** the ANN search; **post-filtering** searches first and filters after, which can return **too few or zero** results when the filter is selective.
 - Always filter by **tenant, permissions, language, date, doc type** in the query, not in the prompt.
 - Use **namespaces/collections per tenant** when isolation must be strong; metadata filters when tenants are many and small.
@@ -115,6 +119,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ! Each chunk should answer one question on its own.
 
 ## Chunking Strategies
+> How you split documents decides what can be found. Match the strategy to the content and keep chunks self-contained.
 | Strategy | Idea | Use when |
 |---|---|---|
 | Fixed / sliding window | Cut every N tokens with overlap | Quick baseline |
@@ -137,6 +142,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ! Give every chunk its address and its backstory.
 
 ## The Ingestion Pipeline
+> Most RAG quality is decided at ingestion: parse well, clean, chunk, enrich with metadata and keep stable ids to update cleanly.
 - **Parse** with layout-aware tools (Docling, Unstructured, LlamaParse, Azure Document Intelligence, Textract). **OCR** scans. Convert **tables to Markdown or SQL**; caption **images**.
 - **Clean**: remove headers, footers and boilerplate; **dedupe**; **mask PII**.
 - **Stable IDs** (doc_id + chunk index) and a **content hash** so you can **upsert changed** chunks and **delete removed** ones. Delete by `doc_id` for GDPR requests.
@@ -175,6 +181,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ! Cast a wide net, then inspect the catch closely.
 
 ## Filtering, Diversity and Compression
+> After retrieving, tidy the context: filter by metadata, pick **diverse** results (MMR) and compress to the answer-bearing parts.
 - **Self-query**: an LLM turns "invoices from Acme last month" into semantic text plus a metadata filter. The risk: it can write a wrong or unsafe filter, so **validate the filter and add permission filters in code**.
 - **MMR (maximal marginal relevance)** picks results that are relevant **and different from each other**, reducing near-duplicates.
 - **Context compression**: drop irrelevant sentences from chunks, or extract only the answer-bearing parts, to save tokens and reduce distraction.
@@ -185,6 +192,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ### Advanced RAG
 
 ## Types of RAG
+> RAG grows in stages: naive, advanced (rewrite, hybrid, rerank), modular, then agentic, graph and multimodal variants.
 | Type | What it adds |
 |---|---|
 | Naive | Embed → top-k → stuff → generate |
@@ -209,6 +217,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ! A researcher who keeps digging, with a deadline.
 
 ## Corrective and Self-Reflective RAG
+> These variants let the system **check its own retrieval** and retry or search elsewhere when the results look bad.
 - **CRAG**: a **retrieval evaluator** grades each retrieved document as correct, incorrect or ambiguous. Correct → refine and use; incorrect → **web search**; ambiguous → both.
 - **Self-RAG**: the model is trained to emit **reflection tokens** that decide whether to retrieve and whether passages are relevant, supported and useful.
 - **Adaptive RAG**: classify query complexity first and pick the cheapest pipeline that works.
@@ -224,6 +233,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ! Vectors find passages; graphs find connections.
 
 ## Long Context and CAG
+> For a small, stable knowledge base you can skip retrieval and load it into a cached prompt; for large or changing data you cannot.
 - **Long context**: paste whole documents. Simple, but **cost and latency scale with every token**, accuracy drops on long inputs, and there is no per-user access control.
 - **CAG (cache-augmented generation)**: preload a **small, static** corpus into the prompt and use **prompt caching**. No retriever to maintain.
 - Use **RAG** when data is large, changing, permissioned or needs citations. Use **CAG** for a small stable knowledge base.
@@ -233,6 +243,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ### Evaluation
 
 ## Retrieval Metrics
+> Judge the retriever separately: did the right chunk appear in the top k, and how high was it ranked?
 | Metric | What it tells you |
 |---|---|
 | Hit@k | Was any relevant chunk in the top k? |
@@ -246,6 +257,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ! Low at 50 = find better. High at 50, low at 5 = rank better.
 
 ## Generation Metrics (Ragas, TruLens)
+> Judge the answer: is it **faithful** to the context, **relevant** to the question, and complete?
 - **Faithfulness / groundedness**: is every claim supported by the retrieved context?
 - **Answer relevance**: does it answer the question asked?
 - **Context precision**: are the retrieved chunks relevant (and ranked high)? **Context recall**: did retrieval bring everything needed?
@@ -256,6 +268,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ! Retrieval and generation are separate failures. Measure both.
 
 ## Building a Test Set and Shipping
+> A golden set of real questions with expected sources, run on every change, is what lets you ship RAG changes safely.
 - **Golden set** of 100 to 300 real questions plus synthetic ones, with the expected source chunks. Include **unanswerable**, keyword-heavy, multi-hop and ambiguous questions.
 - Run it on **every change** (chunking, model, prompt, parameters). Slice by question type to see what regressed.
 - **Launch gate**: target scores on retrieval and faithfulness, low no-answer errors, latency and cost within budget, plus a reviewed sample of real traffic.
@@ -265,6 +278,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 ### Production and Design
 
 ## Latency and Caching
+> RAG has several steps that each add latency. Budget them, run steps in parallel, stream the answer and cache what repeats.
 ```text
 typical budget   rewrite 300–800 ms (optional) · embed 50–150 · vector search 20–100 · rerank 100–400 · LLM first token 300–1000+
 ```
@@ -274,6 +288,7 @@ typical budget   rewrite 300–800 ms (optional) · embed 50–150 · vector sea
 ! Stream, cache, and send less.
 
 ## Security and Permissions
+> Enforce access control **in the search filter**, isolate tenants, and treat retrieved text as untrusted input.
 - Store **ACL metadata** on every chunk and apply it as a **server-side filter inside the search**. Never rely on the prompt to hide documents.
 - **Multi-tenancy**: separate namespaces or collections for strong isolation; always include the tenant ID in the filter.
 - **Prompt injection through documents**: retrieved text is untrusted. Delimit it, tell the model to ignore instructions inside, and limit what tools it can call.
@@ -282,6 +297,7 @@ typical budget   rewrite 300–800 ms (optional) · embed 50–150 · vector sea
 ! The filter lives in the query, never in the prompt.
 
 ## Answer Quality and Failure Modes
+> Make answers trustworthy with citations, a relevance threshold and an "I don't know" path, and know the typical failure modes.
 - **Cite** each claim with the chunk it came from and verify the citation exists. Add a **score threshold** and an "**I don't know**" path.
 - Show **dates** and prefer fresh sources when freshness matters.
 - Common failures: bad parsing, chunks too big or small, missing metadata, semantic mismatch, stale index, context overload, and the model ignoring the context.

@@ -25,6 +25,7 @@ L0 single LLM call → L1 workflow / chain (code decides) → L2 router + single
 ! Boring and predictable beats clever and flaky.
 
 ## The Agent Loop in Code
+> An agent is just a **loop**: the model decides, your code runs the chosen tool, the result goes back, and it repeats until done or a step limit hits.
 ```python
 for step in range(MAX_STEPS):                       # a hard cap, always
     reply = llm(messages, tools=tools)
@@ -41,6 +42,7 @@ return "Stopped: step budget reached"
 ! A while-loop around an LLM, with a leash.
 
 ## The Parts of an Agent
+> Every agent is the same five parts: a **model** to reason, **tools** to act, **memory**, a **planning** approach, and **orchestration** with guardrails around it.
 - **Brain**: the LLM that reasons and chooses actions. **Tools**: functions, APIs, search, code execution, other agents.
 - **Memory**: short-term (the current thread) and long-term (facts across sessions). **Planning**: how it breaks down the goal.
 - **Orchestration**: the loop, retries, budgets, state, human approval. **Guardrails** and **evaluation** wrap everything.
@@ -74,6 +76,7 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 ! Revise with evidence, not feelings.
 
 ## Workflow Patterns
+> Most "agents" in production are really **workflows**: predictable patterns (chain, route, parallelise, orchestrate) that are cheaper and more reliable than free-roaming agents.
 - **Prompt chaining**: a fixed sequence of calls with checks. **Routing**: classify, then send to a specialised path.
 - **Parallelisation**: split independent subtasks, or run the same task several times and vote.
 - **Orchestrator-workers**: a lead model splits the task dynamically and delegates to workers.
@@ -92,6 +95,7 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 ### Tools and MCP
 
 ## Designing Good Tools
+> The model only sees the tool **name, description and schema**, so design them like an API for a very literal user: clear, narrow and with helpful errors.
 - **Clear name and description**: they are the prompt that decides when the tool is used. Say what it does, when to use it and when not to.
 - **Typed JSON schema**, narrow parameters, enums over free text. **Compact results**: return what the model needs, not a 50 KB dump.
 - Return **useful errors** ("customer not found, try searching by email") so the agent can recover.
@@ -109,6 +113,7 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 ! Build the plug once; every device fits.
 
 ## MCP Primitives
+> MCP standardises three things a server can offer: **tools** (actions), **resources** (data) and **prompts** (templates), each controlled by a different party.
 | Primitive | Controlled by | What it is | Example |
 |---|---|---|---|
 | Tools | The model | Functions the model can call, with a schema | `create_issue`, `run_query` |
@@ -119,6 +124,7 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 ! Tools act, resources inform, prompts guide.
 
 ## MCP Transports and Versions
+> MCP runs over **stdio** for local servers and **Streamable HTTP** for remote ones; know that the protocol has revised over time.
 - **stdio**: the host launches the server as a local subprocess and talks over standard input and output. Simple and secure for local tools.
 - **Streamable HTTP**: a remote server exposes **one endpoint**; each client message is an HTTP POST, answered by JSON or an SSE stream. It replaced the older HTTP+SSE transport.
 - **Lifecycle**: revisions up to 2025-11-25 start with an `initialize` handshake and a session. The **current 2026-07-28 revision is stateless**: no handshake or session, version and capabilities travel with each request, and servers expose `server/discover`, which makes them easy to scale behind load balancers. Clients fall back for older servers.
@@ -127,6 +133,7 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 ! stdio for local, Streamable HTTP for remote.
 
 ## Building an MCP Server
+> A small MCP server is a few decorated functions: the SDK turns type hints and docstrings into tool schemas.
 ```python
 from mcp.server.fastmcp import FastMCP
 
@@ -145,6 +152,7 @@ if __name__ == "__main__":
 ! Decorate a function, the SDK builds the schema.
 
 ## MCP Security and Authorization
+> MCP servers act with real power, so treat them as untrusted code: authenticate with **OAuth**, scope permissions, and guard against prompt injection and tool poisoning.
 - **stdio** servers get credentials from their environment. **Remote** servers use **OAuth 2.1**: the MCP server is a resource server, a separate authorization server issues tokens, and clients use the **authorization code flow with PKCE** and bind the token to the server with the `resource` parameter.
 - **Server rules**: validate the token **audience**; **never pass the client's token through** to upstream APIs (that creates a **confused deputy**); no secrets in results or logs; request **minimal scopes**; enforce per-user authorisation inside every tool.
 - **MCP-specific threats**: **tool poisoning** (malicious instructions hidden in tool descriptions), tool results carrying injected text, malicious servers, and over-broad permissions.
@@ -152,6 +160,7 @@ if __name__ == "__main__":
 ! Treat every tool description and result as untrusted input.
 
 ## MCP vs A2A vs Plain Function Calling
+> **Function calling** is how a model asks for a tool, **MCP** is a standard way to connect tools to any model, **A2A** is how agents talk to other agents.
 - **Function calling**: the model asks your app to run a function you defined in that app.
 - **MCP**: a standard way for **an agent to reach tools and data** hosted on servers, reusable across apps.
 - **A2A (Agent2Agent)**: a standard for **independent agents to discover each other** (Agent Card), delegate whole tasks, and stream status and artifacts without exposing internals.
@@ -161,6 +170,7 @@ if __name__ == "__main__":
 ### Memory and State
 
 ## Types of Agent Memory
+> **Short-term** memory is the conversation context; **long-term** memory is stored facts retrieved when needed (episodic, semantic, procedural).
 | Type | Holds | Example |
 |---|---|---|
 | Short-term (working) | The current thread, scratchpad, tool results | The messages in this task |
@@ -173,6 +183,7 @@ if __name__ == "__main__":
 ! Short-term is the desk, long-term is the filing cabinet.
 
 ## State, Checkpoints and Human-in-the-Loop
+> Save the agent's state at each step so it can **resume, retry and pause for human approval** instead of starting over.
 - **LangGraph**: a graph of nodes that read and update a **shared typed state**, connected by edges (including conditional ones and cycles). **Reducers** define how updates merge.
 - A **checkpointer** saves state after every step, keyed by a **thread ID**. That gives **resume after a crash**, memory within a conversation, and **time travel** for debugging.
 - **`interrupt()`** pauses the graph to wait for a human, then resumes with their answer. Use approval gates for **irreversible, costly or external** actions.
@@ -181,6 +192,7 @@ if __name__ == "__main__":
 ! Save the game after every move.
 
 ## Choosing a Framework
+> You can build an agent in plain code. Reach for a framework when you need **state, checkpoints, tracing and multi-agent routing**, and avoid the abstraction otherwise.
 | Framework | Best for |
 |---|---|
 | LangGraph | Maximum control, durable state, HITL, complex graphs (more code) |
@@ -202,6 +214,7 @@ if __name__ == "__main__":
 ! If it can read secrets, read the internet and write out, it can leak.
 
 ## Guardrails, Approval and Sandboxing
+> Limit what an agent can do: validate inputs and outputs, require **approval for risky actions**, and run code or tools in a **sandbox** with least privilege.
 - **Input checks**: abuse, injection patterns, PII. **Output checks**: schema, PII, policy, groundedness.
 - **Action checks**: allow-lists, argument validation, spending limits **in code**, permissions of the **acting user**, not the agent's own super-power.
 - **Human approval** for irreversible, costly or external actions (send, pay, delete, deploy).
@@ -211,6 +224,7 @@ if __name__ == "__main__":
 ! Assume the agent will be tricked once; limit the damage.
 
 ## Cost and Latency Control
+> Agents multiply LLM calls. Control cost with step and token **budgets**, smaller models for easy steps, caching and parallel tool calls.
 - Cost grows **faster than steps**: every step resends the growing history, so total input tokens rise roughly with the **square** of the step count.
 - **Levers**: prompt caching, **compaction** of old steps, small models for routine steps, step and dollar budgets, parallel tool calls, fewer and better tools.
 - **Latency**: stream progress, run independent calls in parallel, make long jobs asynchronous.
@@ -219,6 +233,7 @@ if __name__ == "__main__":
 ! Context is the meter, and it only runs up.
 
 ## Evaluating Agents
+> Judge the **outcome** (did it finish the task) and the **trajectory** (right tools, no waste, safe), using realistic task suites and traces.
 - **Outcome**: check the **final state** (row created, tests pass, correct answer). **Trajectory**: right tools, sensible steps, no loops or unsafe calls.
 - **pass@k**: at least one of k tries succeeds (capability). **pass^k**: all k succeed (**reliability**), the one that matters for production.
 - Use **simulated users** for conversational agents and **LLM judges** calibrated on human labels.
@@ -227,6 +242,7 @@ if __name__ == "__main__":
 ! Test the path and the destination.
 
 ## Common Failure Modes
+> The usual ways agents break: infinite loops, wrong tool, bad arguments, context overflow, hallucinated results and prompt injection.
 - **Loops** and repeated identical calls. **Wrong tool** or wrong arguments. **Premature "done"**. **Context overflow** and forgetting earlier instructions.
 - **Error cascades**: one bad step poisons the rest. **Over-delegation** in multi-agent systems. **Runaway cost**.
 - Mitigate with step caps, loop detection, validation, checkpoints and compaction, clearer tools, and human escalation.
@@ -242,6 +258,7 @@ if __name__ == "__main__":
 ! Gather, act, verify, repeat.
 
 ## Writing a Good Prompt for a Coding Agent
+> Give a coding agent what a new teammate needs: the goal, the context, constraints, how to verify, and what **not** to touch.
 - **Specification**: what and **why**, scope (which module), examples.
 - **Invariants**: what must **not** change (public API, schema, response format, existing tests still pass).
 - **Constraints**: language and library versions, "no new dependencies", off-limits folders.

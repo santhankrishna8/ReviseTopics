@@ -15,6 +15,7 @@
 ! DNS, TCP, TLS, HTTP, render: say these five in order.
 
 ## OSI vs TCP/IP Layers
+> A way to talk about where a problem sits. For interviews think in four layers: **link, IP, transport (TCP/UDP) and application (HTTP, DNS)**.
 ```text
 7 Application   HTTP, DNS, SMTP, gRPC      \
 6 Presentation  TLS, encoding               > Application (TCP/IP)
@@ -41,6 +42,7 @@ Private ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16
 ! Bigger slash number = smaller network.
 
 ## NAT, Public vs Private Subnets
+> **NAT** lets many private hosts share one public address. A **public subnet** routes to the internet gateway, a **private subnet** reaches the internet only through NAT.
 - **NAT** lets private addresses reach the internet through one public address; replies come back, but nothing outside can start a connection in.
 - **Public subnet:** route to an internet gateway (load balancers, bastions). **Private subnet:** outbound only via a NAT gateway (app servers, databases).
 - Ports: 0 to 1023 well-known (80 HTTP, 443 HTTPS, 22 SSH, 53 DNS, 5432 Postgres, 3306 MySQL, 6379 Redis, 9092 Kafka).
@@ -59,6 +61,7 @@ TXT     verification, SPF        NS     the zone's nameservers
 ! Changed DNS but users hit the old server? Something still caches the old record until its TTL expires.
 
 ## DNS Troubleshooting
+> When a name does not resolve, ask who answered: your resolver, a cache or the authoritative server. `dig` shows each step.
 ```bash
 dig example.com +short          # what does my resolver say?
 dig @8.8.8.8 example.com        # what does a public resolver say?
@@ -71,6 +74,7 @@ nslookup example.com
 ### Transport
 
 ## TCP vs UDP
+> **TCP** gives ordered, reliable delivery with flow and congestion control; **UDP** sends datagrams with no guarantees but lower latency.
 ```text
 TCP   connection, ordered, reliable (retransmits), flow + congestion control
       HTTP/1.1, HTTP/2, databases, SSH
@@ -96,6 +100,7 @@ UDP   no connection, no order or delivery guarantee, low overhead
 ### HTTP
 
 ## HTTP/1.1 vs HTTP/2 vs HTTP/3
+> Each version attacks head-of-line blocking: HTTP/2 **multiplexes** streams on one connection, HTTP/3 moves to **QUIC over UDP** so one lost packet stalls only one stream.
 ```text
 HTTP/1.1  text, one request at a time per connection (browsers open ~6)
 HTTP/2    binary, many streams multiplexed on one TCP connection,
@@ -106,6 +111,7 @@ HTTP/3    runs on QUIC over UDP: TLS built in, per-stream loss recovery,
 ! HTTP/2 fixed HTTP's head-of-line blocking; HTTP/3 fixed TCP's.
 
 ## Cookies, Sessions & CORS (Network View)
+> Cookies are sent automatically per domain; **CORS** is the browser asking the server whether another origin may read its response.
 - **Cookies** are sent automatically to the domain that set them; mark them `HttpOnly`, `Secure`, `SameSite=Lax/Strict`.
 - **CORS** is a browser rule: a page from `app.com` can call `api.com` only if `api.com` replies with `Access-Control-Allow-Origin`. Non-simple requests send a **preflight** `OPTIONS` first.
 - CORS does not protect servers from curl or other servers; it protects users' browsers.
@@ -126,6 +132,7 @@ server {
 ! Reverse proxy = one front door for many servers.
 
 ## Load Balancing
+> A load balancer spreads requests over healthy instances. **L4** routes by IP and port (fast), **L7** routes by HTTP content (smart).
 - Algorithms: **round robin**, **least connections**, **IP hash** (sticky), weighted, consistent hashing (caches).
 - **Health checks** remove bad instances. **Sticky sessions** pin a user to one server (avoid: keep apps stateless).
 - L4 (fast, TCP level) vs L7 (routes by path or header, terminates TLS). AWS: NLB = L4, ALB = L7.
@@ -145,6 +152,7 @@ server {
 ### Debugging
 
 ## Network Debugging Toolkit
+> Work **bottom up**: can I reach the host (ping), the port (nc), the name (dig), and what does the HTTP exchange look like (curl -v)?
 ```bash
 ping host                        # reachable? (ICMP may be blocked)
 traceroute host / mtr host       # where along the path it slows or drops
@@ -159,6 +167,7 @@ tcpdump -i any port 443          # raw packets
 ! Refused = no listener; timeout = something is dropping packets.
 
 ## Latency Numbers
+> Rough orders of magnitude to reason with: memory in nanoseconds, SSD in microseconds, a datacenter hop in about half a millisecond, cross-continent in about 100 ms.
 ```text
 Same datacenter round trip      ~0.5 ms
 Same region, different AZ       ~1-2 ms

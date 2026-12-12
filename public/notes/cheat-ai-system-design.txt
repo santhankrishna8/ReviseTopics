@@ -18,6 +18,7 @@
 ! Clarify, estimate, draw, deep-dive, evaluate, operate, trade off.
 
 ## Building Blocks
+> Almost every AI system is built from the same parts: a gateway, prompt and context assembly, retrieval, the model, tools, guardrails, caching and observability.
 - **Models**: a frontier model for hard reasoning, a **small model** for routing, grading and extraction, an **embedding model**, a **re-ranker**.
 - **Data**: vector store plus BM25, SQL, object storage, cache (Redis), a memory store.
 - **Control**: a workflow engine or agent graph, and an **LLM gateway** (routing, fallbacks, rate limits, keys, budgets).
@@ -26,6 +27,7 @@
 ! Name the block, then say why this one.
 
 ## Back-of-Envelope Numbers
+> Estimate **tokens, requests per second, latency and cost** first; they decide model size, caching and architecture.
 ```text
 tokens      1 token ≈ 4 characters ≈ 0.75 words       1 page ≈ 500 to 700 tokens
 embed       chunks × tokens ÷ 1M × price               10M chunks × 500 tok = 5B tok ≈ $100 at $0.02/M
@@ -107,6 +109,7 @@ throughput  QPS × latency = concurrent requests         50 QPS × 4 s = 200 in 
 ### Decision Questions
 
 ## RAG vs Fine-Tune vs Long Context
+> RAG for changing or private knowledge, fine-tuning for style and format, long context for small one-off documents. Often combined.
 | Scenario | Choice |
 |---|---|
 | HR policy bot, policies change often | RAG |
@@ -119,6 +122,7 @@ throughput  QPS × latency = concurrent requests         50 QPS × 4 s = 200 in 
 ! Knowledge = RAG. Behaviour = fine-tune. Small and fixed = just paste it.
 
 ## Cut LLM Cost by 50%
+> The usual levers in order: shorter prompts, **caching**, route easy requests to **smaller models**, batch, and trim output length.
 - **Measure first**: tokens and dollars per stage, per feature. Fix the biggest line item.
 - **Send fewer, better tokens**: re-rank and compress retrieved chunks, trim history, shorter prompts, cap output length.
 - **Cache**: prompt prefix caching, exact and semantic response caches.
@@ -128,12 +132,14 @@ throughput  QPS × latency = concurrent requests         50 QPS × 4 s = 200 in 
 ! Measure, trim tokens, cache, route.
 
 ## Make It Faster
+> Latency comes from tokens and hops: stream output, parallelise calls, cache, use smaller models and move retrieval closer.
 - **Stream** the answer (perceived latency), parallelise independent calls (rewrite, search, other tools), cache.
 - Skip steps by **routing** (no rewrite for simple queries), use smaller models for planning and grading steps, reduce output length.
 - Cut the **re-rank** candidate count, co-locate services, and avoid long sequential agent chains in the hot path.
 ! Parallel, cached, streamed.
 
 ## Scale to 100M Documents
+> At that scale design for ingestion throughput, **sharded and approximate (ANN) vector search**, hybrid retrieval, filtering and incremental updates.
 - **Shard** by tenant or hash; replicate for availability. Use a distributed vector engine (Milvus, Qdrant cluster, Vespa) or object-storage search for cold data.
 - **Compress**: Matryoshka dimensions, int8 or binary quantisation with re-scoring, IVF-PQ.
 - **Tier** hot and cold data, ingest with horizontal workers and **batch embedding**, filter by metadata to shrink the search space.
@@ -144,6 +150,7 @@ throughput  QPS × latency = concurrent requests         50 QPS × 4 s = 200 in 
 ### Talking Points
 
 ## Latency Budget
+> Split the total target across steps (retrieve, rerank, generate first token) so you know where to optimise.
 ```text
 query rewrite 150 to 500 ms · embed 10 to 100 · search 10 to 80 · re-rank 50 to 300 · LLM first token 300 to 1500 · stream the rest
 ```
@@ -151,18 +158,21 @@ query rewrite 150 to 500 ms · embed 10 to 100 · search 10 to 80 · re-rank 50 
 ! Budget every hop.
 
 ## Failure Modes to Mention
+> Interviewers like to hear what breaks: provider outage, rate limits, hallucination, prompt injection, stale data and runaway cost.
 - **Retrieval**: bad parsing, wrong chunking, vocabulary mismatch (add BM25), poor ranking (add a re-ranker), stale or conflicting documents, lost in the middle.
 - **Safety**: prompt injection, permission leaks, PII exposure.
 - **Systems**: agent loops, retry storms, cost blow-ups, provider outages (add fallbacks).
 ! Naming failure modes unprompted is a seniority signal.
 
 ## What "Production-Ready" Means
+> Beyond a demo: evals, monitoring, fallbacks, rate limits, security, cost controls and a way to roll back.
 - Meets thresholds on a **representative golden set**, passes **security and permission** tests, stays within **latency and cost budgets**.
 - **Observable** (traces, dashboards, alerts), has **rollback and fallback models**, and a **feedback loop** into the test set.
 ? How do you know it is ready to launch? → Agreed metrics on the golden set, security tests passed, budgets met, monitoring and rollback ready, and a limited rollout to watch real behaviour.
 ! Measured, safe, observable, reversible.
 
 ## Trade-offs to State Out Loud
+> Quality versus cost versus latency, freshness versus caching, safety versus helpfulness. Name the one you chose and why.
 - **Quality vs latency vs cost**: re-ranking and reasoning models raise quality and cost.
 - **Managed vs self-hosted**: speed to market vs control and unit cost at scale.
 - **Workflow vs agent**: predictability vs flexibility.

@@ -22,6 +22,7 @@ Map  (key -> value)
 ! Collection = bag of items; Map = dictionary of key to value.
 
 ## Which One Do I Pick?
+> Choose by the **access pattern**: index lookup, uniqueness, ordering, key lookup, FIFO/LIFO. When unsure: `ArrayList`, `HashMap`, `HashSet`, `ArrayDeque`.
 ```text
 Need                                   Use
 -------------------------------------  -------------------------------
@@ -41,6 +42,7 @@ Keys are an enum                       EnumMap / EnumSet
 ! Default answers: ArrayList, HashMap, HashSet, ArrayDeque.
 
 ## Complexity Table
+> Know the Big-O of the common operations per structure; the surprising entries are `LinkedList` indexing (O(n)) and `HashMap` worst case.
 ```text
                  get/index   add(end)   add/remove mid   contains/search   notes
 ArrayList        O(1)        O(1)*      O(n)             O(n)              *amortised, resize x1.5
@@ -57,6 +59,7 @@ PriorityQueue    peek O(1)   O(log n)   O(log n) poll     O(n)              bina
 ### Common Methods & Iteration
 
 ## Collection Interface (every List, Set, Queue has these)
+> Every List, Set and Queue shares these basic methods, so learning them once covers the whole framework.
 ```java
 boolean add(E e)               // add one; Set returns false if already present
 boolean addAll(Collection c)   // add all of c
@@ -172,6 +175,7 @@ ll.offer(x); ll.poll(); ll.peek();            // queue (add tail, take head)
 ! LinkedList = treasure hunt: each clue points to the next, no jumping ahead.
 
 ## Vector, Stack, CopyOnWriteArrayList
+> `Vector` and `Stack` are **legacy synchronized** classes; use `ArrayList`/`ArrayDeque`. `CopyOnWriteArrayList` is the modern thread-safe list for read-heavy cases.
 ```java
 Vector<Integer> v = new Vector<>();   // legacy synchronized ArrayList, grows x2
 Stack<Integer> st = new Stack<>();    // legacy, extends Vector
@@ -183,6 +187,7 @@ List<Integer> cow = new CopyOnWriteArrayList<>();   // every write copies the ar
 ! Stack is legacy. Use `Deque<Integer> st = new ArrayDeque<>()` with `push/pop/peek`.
 
 ## Immutable Lists & Conversions
+> `List.of` is truly immutable (no nulls), `Arrays.asList` is a **fixed-size view**, and `unmodifiableList` is a read-only **view** of a list that can still change underneath.
 ```java
 List<String> l1 = List.of("a", "b");            // Java 9+, immutable, NO nulls
 l1.add("c");                                    // UnsupportedOperationException
@@ -242,6 +247,7 @@ new TreeSet<>(Comparator.reverseOrder());   // custom order
 ! TreeSet = sorted shelf you can ask "who stands just below / above this?".
 
 ## EnumSet & Set Helpers
+> `EnumSet` is a very fast, compact set backed by bits; use it whenever the elements are enum constants.
 ```java
 EnumSet<Day> weekend = EnumSet.of(Day.SAT, Day.SUN);
 EnumSet.allOf(Day.class);  EnumSet.noneOf(Day.class);  EnumSet.range(Day.MON, Day.FRI);  EnumSet.complementOf(weekend);
@@ -309,6 +315,7 @@ new PriorityQueue<>(collection);   // heapify, O(n)
 ! PriorityQueue = hospital triage: always serve the most urgent, not the first in line.
 
 ## BlockingQueue (producer-consumer)
+> A **BlockingQueue** is the thread-safe hand-off between producers and consumers: `put` blocks when full, `take` blocks when empty.
 ```java
 BlockingQueue<Integer> bq = new LinkedBlockingQueue<>(100);   // bounded; ArrayBlockingQueue(100) too
 bq.put(x);        // BLOCKS if full
@@ -366,6 +373,7 @@ m.put(w, m.getOrDefault(w, 0) + 1);       // middle ground
 ! merge = counting, computeIfAbsent = grouping.
 
 ## Iterating a Map
+> Iterate over `entrySet()` when you need both key and value; `keySet()` plus `get` does an extra lookup per key.
 ```java
 for (Map.Entry<String, Integer> e : m.entrySet()) {     // BEST: key and value together
     String k = e.getKey();  int v = e.getValue();
@@ -439,6 +447,7 @@ t.descendingMap();    t.descendingKeySet();
 ! TreeMap = sorted dictionary that also answers "what is just before / after this key?".
 
 ## Other Maps (know when to use)
+> Beyond `HashMap`: `Hashtable` (legacy), `ConcurrentHashMap` (thread-safe), `LinkedHashMap` (ordered, LRU), `TreeMap` (sorted), `EnumMap` (enum keys).
 ```java
 Map<String,Integer> ht  = new Hashtable<>();             // legacy, synchronized, NO null key/value
 Map<String,Integer> chm = new ConcurrentHashMap<>();     // thread-safe, no nulls, fine-grained locking
@@ -512,6 +521,7 @@ Arrays.sort(strs, Comparator.comparing(String::length));
 ! Comparator = "how YOU want to sort me today". Chain with `thenComparing`.
 
 ## Comparable vs Comparator
+> **Comparable** is the class's own natural order (`compareTo`); **Comparator** is an external, swappable ordering (`compare`).
 ```text
                  Comparable                    Comparator
 package          java.lang                     java.util
@@ -525,6 +535,7 @@ used by          sort(list), TreeSet default   sort(list, cmp), TreeSet(cmp), Pr
 ! Can't edit the class? Comparator. Want a default order? Comparable.
 
 ## Collections Class (static utilities)
+> Static helpers for lists and collections: sort, reverse, shuffle, min/max, unmodifiable and synchronized wrappers.
 ```java
 Collections.sort(list);                    // natural order, stable (TimSort)
 Collections.sort(list, cmp);
@@ -549,6 +560,7 @@ Collections.reverseOrder();                // comparator
 ! Collections (plural, with s) = utility class. Collection = the interface.
 
 ## Arrays Class (static utilities)
+> Static helpers for arrays: sort, binarySearch, fill, copy, equals and `asList`.
 ```java
 Arrays.sort(a);                    // dual-pivot quicksort for primitives, TimSort for objects
 Arrays.sort(a, from, to);          // range [from, to)
@@ -572,6 +584,7 @@ Arrays.mismatch(a, b);             // first index that differs (Java 9)
 ! Printing an array? Arrays.toString. Comparing arrays? Arrays.equals.
 
 ## Objects Class & equals/hashCode Contract
+> `Objects` gives null-safe `equals` and `hash`. The contract: **equal objects must have equal hash codes**.
 ```java
 Objects.equals(a, b);               // null-safe equals
 Objects.hash(name, age);            // build hashCode from fields
@@ -634,6 +647,7 @@ new String(charArr);   new String(charArr, 0, 3);
 ! Strings never change. Every method hands you a new one.
 
 ## Char & Number Helpers (very common in coding rounds)
+> Small utilities that save time in coding rounds: classify characters, parse numbers and work with limits.
 ```java
 Character.isDigit(c);  Character.isLetter(c);  Character.isLetterOrDigit(c);
 Character.isUpperCase(c);  Character.isLowerCase(c);  Character.isWhitespace(c);
@@ -705,6 +719,7 @@ sbf.append("def").reverse().insert(0, "X");   // identical API to StringBuilder
 ! Same API, only difference: StringBuffer is thread-safe and slower.
 
 ## String vs StringBuilder vs StringBuffer
+> `String` is immutable, `StringBuilder` is a fast mutable buffer, `StringBuffer` is the old synchronized one. Use `StringBuilder` when concatenating in loops.
 ```text
                   String             StringBuilder        StringBuffer
 mutable?          NO (immutable)     YES                  YES
@@ -721,6 +736,7 @@ use when          fixed text, keys   loops, single thread shared state, multi-th
 ! Immutable = String. Mutable and fast = StringBuilder. Mutable and thread-safe = StringBuffer.
 
 ## String Pool & Immutability Questions
+> String literals are shared from the **string pool**; `new String` creates a separate heap object. Compare content with `equals`.
 ```java
 String a = "java";                 // goes to the pool
 String b = "java";                 // reuses the same pooled object
@@ -735,6 +751,7 @@ a == c.intern();   // true   intern() returns the pooled instance
 ! `==` asks "same object?", `equals` asks "same content?".
 
 ## StringJoiner & Common String Patterns
+> Join pieces with a delimiter using `StringJoiner` or `Collectors.joining`, instead of building strings by hand.
 ```java
 StringJoiner sj = new StringJoiner(", ", "[", "]");   // delimiter, prefix, suffix
 sj.add("a").add("b");   sj.toString();                // "[a, b]"
@@ -757,6 +774,7 @@ new String(chars);  String.valueOf(chars);
 ### Streams, Concurrency & Gotchas
 
 ## Collections with Streams (Collectors)
+> Collectors turn a stream back into a list, set, map or grouped structure. `toMap` throws on duplicate keys unless you give a merge function.
 ```java
 List<Integer> evens = nums.stream().filter(n -> n % 2 == 0).collect(Collectors.toList());   // or .toList()
 Set<String> set = names.stream().collect(Collectors.toSet());
@@ -774,6 +792,7 @@ nums.stream().sorted(Comparator.reverseOrder()).limit(3).toList();    // top 3
 ! groupingBy = Map of lists, partitioningBy = true/false split.
 
 ## Thread-Safe Collections Quick Guide
+> Do not share `ArrayList` or `HashMap` between threads. Pick the concurrent equivalent: `ConcurrentHashMap`, `CopyOnWriteArrayList`, `ConcurrentLinkedQueue` or a `BlockingQueue`.
 ```text
 Unsafe              Thread-safe choice
 ArrayList           CopyOnWriteArrayList  |  Collections.synchronizedList(list)
@@ -788,6 +807,7 @@ PriorityQueue       PriorityBlockingQueue
 ! Plain collections are not thread-safe. Pick from the concurrent family.
 
 ## Gotchas Checklist
+> The mistakes interviewers set as traps: `remove(int)` vs `remove(Object)`, modifying while iterating, immutable-collection exceptions and mutable keys.
 ```text
 1. list.remove(int) vs remove(Object): Integer lists remove by INDEX when given an int.
 2. Modifying a collection inside for-each -> ConcurrentModificationException. Use Iterator.remove / removeIf.
@@ -810,6 +830,7 @@ PriorityQueue       PriorityBlockingQueue
 ! Half of "weird Java bugs" in interviews are on this list.
 
 ## Coding-Round Templates
+> Short templates for the problems that keep coming up: frequency maps, grouping, top-k and sorting.
 ```java
 // frequency map and most frequent
 Map<Integer,Integer> f = new HashMap<>();

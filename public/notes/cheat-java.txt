@@ -118,6 +118,7 @@ int sum = Integer.MAX_VALUE + 1;   // -2147483648 (silent overflow)
 ! Water into a bigger glass is fine; into a smaller one, some spills.
 
 ## Packages, Imports & Best Practices
+> **Packages** group related classes and control package-private access; imports save typing. Good practice is small classes, clear names and keeping `equals` and `hashCode` together.
 - Packages group classes and control package-private access; `import static` brings in static members; the `module-info.java` module system adds strong encapsulation. Practices: favour immutability, program to interfaces, small classes, try-with-resources, never swallow exceptions, `equals`+`hashCode` together, prefer composition.
 ! Override `hashCode` whenever you override `equals`.
 
@@ -309,6 +310,7 @@ new HashSet<>(List.of(new Point(1, 2))).contains(new Point(1, 2));   // true
 ! hashCode finds the drawer; equals finds the file in the drawer.
 
 ## Annotations
+> An **annotation** is metadata attached to code. A framework (Spring, JUnit, Hibernate) reads it at compile time or through **reflection at runtime** and acts on it.
 ```java
 @Retention(RetentionPolicy.RUNTIME) @Target(ElementType.METHOD)
 @interface Audit { String value() default ""; }
@@ -483,10 +485,12 @@ static <T> T firstOf(List<T> list) { return list.get(0); }   // generic method
 ! Generic labels are removed before shipping: the JVM only sees plain boxes.
 
 ## Generics: Wildcards & Variance
+> Generics are **invariant**: a `List<Integer>` is not a `List<Number>`. Wildcards restore flexibility: `? extends` to **read**, `? super` to **write** (PECS).
 - Generics are **invariant**: `List<Integer>` is not a `List<Number>`. `List<? extends Number>` reads (producer), `List<? super Integer>` writes (consumer): **PECS**. **Type erasure:** generic types vanish at runtime, so no `new T()` or `instanceof List<String>`.
 ! Producer Extends, Consumer Super.
 
 ## HashMap Internals: Collisions, Treeify, Resize
+> A HashMap is an array of buckets. The hash picks the bucket, collisions chain, long chains become trees and the table doubles when 75% full.
 - Index = `(n-1) & hash`; collisions chain in a bucket; a bucket becomes a **red-black tree** at 8 entries (table size at least 64). Resize doubles capacity at **load factor 0.75**, rehashing keys. `ConcurrentHashMap` locks per bin (CAS), no null keys.
 ! Good `hashCode` keeps buckets short.
 
@@ -725,6 +729,7 @@ void demo() {
 ! Ask your boss first; only handle it yourself if the boss can't.
 
 ## Serialization
+> **Serialization** turns an object into bytes to store or send; `transient` skips a field. Native Java serialization is fragile and unsafe, so prefer JSON or Protobuf.
 ```java
 class User implements Serializable { private static final long serialVersionUID = 1L; String name; transient String password; }
 new ObjectOutputStream(out).writeObject(user);
@@ -1095,6 +1100,7 @@ public class HelloServlet extends HttpServlet {
 ### Coding Questions
 
 ## Reverse a String & Palindrome
+> Classic warm-up: reverse with `StringBuilder.reverse()`, or two pointers moving inward for a palindrome in O(1) space.
 ```java
 String s = "racecar";
 String rev = new StringBuilder(s).reverse().toString();   // "racecar"
@@ -1108,6 +1114,7 @@ new String(c);                                            // "olleh"
 ! Two pointers from both ends, swap, move inward.
 
 ## First Non-Repeated Character
+> Count each character once, then scan again for the first with count 1. A `LinkedHashMap` keeps insertion order. O(n).
 ```java
 String word = "swiss";
 Map<Character, Integer> count = new LinkedHashMap<>();     // keeps order
@@ -1119,6 +1126,7 @@ Character first = count.entrySet().stream()
 ! Count everything first (LinkedHashMap keeps order), then pick the first with count 1.
 
 ## Find Duplicates & Word Frequency
+> A `Set` finds duplicates because `add` returns false when the element exists; a `Map` with `merge` counts frequencies. Both are O(n).
 ```java
 int[] arr = {1, 2, 3, 2, 1};
 Set<Integer> seen = new HashSet<>(), dups = new TreeSet<>();
@@ -1132,6 +1140,7 @@ Arrays.stream("the cat and the hat".split(" "))
 ! `Set.add` returning false = "I've seen you before".
 
 ## Second Highest Number
+> Avoid a full sort if you can: track the largest and second largest in one pass, or `distinct().sorted().skip(1)` when clarity matters.
 ```java
 List<Integer> nums = List.of(5, 9, 7, 9);
 nums.stream().distinct().sorted(Comparator.reverseOrder())
@@ -1141,6 +1150,7 @@ nums.stream().distinct().sorted(Comparator.reverseOrder())
 ! Remove duplicates, sort descending, skip the winner.
 
 ## Tricky Output Questions
+> These test **evaluation order, promotion and caching** rather than syntax. Trace left to right and track types.
 ```java
 1 + 2 + "3" + 4 + 5        // "3345"  (left to right: 3, then string)
 'a' + 'b'                  // 195     (char + char = int)
@@ -1152,6 +1162,7 @@ String n = null; n + "x"   // "nullx"
 ! Read left to right; once a String appears, everything after is concatenation.
 
 ## Java Versions to Mention
+> You do not need every feature. Know the headline of each LTS: **8** lambdas and streams, **11** `var` and the HTTP client, **17** records and sealed classes, **21** virtual threads.
 - **Java 8:** lambdas, streams, Optional, new Date/Time API, default methods.
 - **Java 11 (LTS):** `var` (10), `HttpClient`, `String.isBlank()`, `strip()`, `repeat()`.
 - **Java 17 (LTS):** records, sealed classes, switch expressions, text blocks.

@@ -41,6 +41,7 @@ b[0].append(99)         # a[0] changes too; c[0] does not
 ! Shallow = new box, same contents.
 
 ## Truthiness and Useful Built-ins
+> Python treats empty and zero values as **falsy**, which makes conditions short. A few built-ins (`enumerate`, `zip`, `any`, `all`, `sorted`) replace most loops.
 ```python
 bool([]), bool(""), bool(0), bool(None), bool({})      # all False; everything else is True
 for i, x in enumerate(items, 1): ...                    for a, b in zip(xs, ys): ...
@@ -66,6 +67,7 @@ f"{name} is {age:>3}"                    # f-strings: the modern formatting
 ### Data Structures
 
 ## List, Tuple, Set, Dict
+> The four core containers differ in **order, mutability and lookup cost**. Pick by how you will access the data.
 | Type | Ordered | Mutable | Duplicates | Lookup |
 |---|---|---|---|---|
 | list | Yes | Yes | Yes | O(n) membership, O(1) index |
@@ -90,6 +92,7 @@ d = {"a": 1}; d.get("z", 0); d.setdefault("k", []).append(1); d | {"b": 2}; d.it
 ! Hash picks the drawer, equality checks the label.
 
 ## Comprehensions
+> A **comprehension** builds a list, set or dict from a loop in one readable expression; a generator expression does it lazily.
 ```python
 squares = [x*x for x in range(10) if x % 2 == 0]     # list comprehension
 index   = {w: len(w) for w in words}                  # dict comprehension
@@ -118,6 +121,7 @@ for row in read_lines("huge.log"): ...   # never loads the whole file
 ! A generator is a function with a bookmark.
 
 ## collections, heapq and itertools
+> The standard library covers most data-structure needs: `Counter`, `defaultdict`, `deque`, a heap with `heapq`, and lazy iteration with `itertools`.
 ```python
 from collections import Counter, defaultdict, deque, namedtuple
 Counter("banana").most_common(1)        # [('a', 3)]: frequencies, top k
@@ -135,6 +139,7 @@ from itertools import permutations, combinations, groupby, accumulate, chain, is
 ### Functions
 
 ## Arguments, *args and **kwargs
+> `*args` collects extra positional arguments, `**kwargs` collects extra keyword arguments. `/` and `*` in a signature force positional-only or keyword-only.
 ```python
 def f(a, b=2, *args, key=None, **kwargs): ...
 f(1, 2, 3, 4, key=5, x=6)       # a=1 b=2 args=(3, 4) key=5 kwargs={'x': 6}
@@ -198,6 +203,7 @@ def retry(times):                       # a decorator that takes arguments: one 
 ! A decorator wraps a function like gift paper.
 
 ## functools and Functional Tools
+> `lru_cache` memoises, `partial` pre-fills arguments, `reduce` folds a sequence, and `wraps` keeps a decorator's metadata.
 ```python
 from functools import lru_cache, partial, reduce
 @lru_cache(maxsize=None)            # memoise; same as @functools.cache
@@ -231,6 +237,7 @@ class Account:
 ! Class holds the plan, instance holds the data.
 
 ## Instance, Class and Static Methods
+> An **instance** method gets `self`, a **class** method gets `cls` (alternate constructors), a **static** method gets neither (a namespaced helper).
 | Method | First argument | Use for |
 |---|---|---|
 | instance | `self` | Work with one object's data |
@@ -248,6 +255,7 @@ class Date:
 ! cls builds, self acts, static just lives here.
 
 ## Dunder (Magic) Methods
+> **Dunder methods** let your class plug into Python syntax: printing, comparing, iterating, calling, and `with` blocks.
 - `__str__` is the **readable** text for users (`print`); `__repr__` is the **unambiguous** text for developers (debugging). Always define `__repr__`.
 - `__eq__` and `__hash__` go together: if you define `__eq__`, define `__hash__` (equal objects must hash equally) or the class becomes unhashable.
 - `__len__`, `__getitem__`, `__iter__`, `__contains__` make objects behave like collections; `__call__` makes them callable; `__enter__` / `__exit__` make context managers.
@@ -274,6 +282,7 @@ D().hi()                 # "BCA"       D.__mro__ = D, B, C, A, object
 ! Left to right, children before parents.
 
 ## Dataclasses, Properties and Duck Typing
+> `@dataclass` removes boilerplate for data holders, `@property` makes computed attributes, and **duck typing** means behaviour matters, not the declared type.
 ```python
 from dataclasses import dataclass, field
 
@@ -294,6 +303,7 @@ class Temp:
 ! Describe the data, let Python write the boilerplate.
 
 ## Exceptions
+> Catch **specific** exceptions, use `else` for the no-error path and `finally` for cleanup, and raise your own exception types for domain errors.
 ```python
 try:
     value = int(text)
@@ -342,6 +352,7 @@ def timer():
 ! One lock, one thread of bytecode at a time.
 
 ## Threads vs Processes vs asyncio
+> Because of the **GIL**, threads do not speed up CPU work. Use **processes** for CPU, **threads or asyncio** for I/O waiting.
 | | Threading | Multiprocessing | asyncio |
 |---|---|---|---|
 | Parallel CPU work | No (GIL) | Yes | No |
@@ -384,6 +395,7 @@ data = await asyncio.to_thread(blocking_function, arg)       # run blocking code
 ! Count references; collect the cycles.
 
 ## Performance and Profiling
+> Measure before optimising. The usual wins are a better algorithm, the right data structure, caching and vectorisation, not micro-tweaks.
 - **Measure first**: `cProfile` (where time goes), `timeit` (micro-benchmarks), `tracemalloc` and `memory_profiler` (memory).
 - Wins in order: a better **algorithm or data structure** (set or dict instead of list scans), **generators** and lazy loading, **caching** (`lru_cache`), **vectorising with NumPy/pandas**, then concurrency, then native code (Cython, Rust, numba).
 - Avoid: string `+=` in loops, repeated attribute lookups in hot loops, `in list` on big lists.
@@ -393,6 +405,7 @@ data = await asyncio.to_thread(blocking_function, arg)       # run blocking code
 ### Modules, Typing and Tooling
 
 ## Modules, Packages and Environments
+> A **module** is a file, a **package** is a folder of modules, and a **virtual environment** isolates each project's dependencies.
 - A **module** is a `.py` file; a **package** is a folder of modules (with `__init__.py`, or a namespace package). `import` runs the module once and caches it in `sys.modules`.
 - `if __name__ == "__main__":` runs code only when the file is executed directly, not when it is imported.
 - **Virtual environments** (`python -m venv`, `uv`, `poetry`) isolate each project's dependencies and Python version. Pin versions in `requirements.txt`, `pyproject.toml` and a lock file.
@@ -418,6 +431,7 @@ class Speaker(Protocol):                 # structural typing: anything with spea
 ! Hints are promises checked by tools, not by Python.
 
 ## Pydantic v2 and Validation
+> **Pydantic** validates and converts data using type hints, raising clear errors, which is why FastAPI uses it for requests and responses.
 ```python
 from pydantic import BaseModel, Field, field_validator
 
@@ -438,6 +452,7 @@ u.model_dump(), u.model_dump_json()
 ! Dataclass = container. Pydantic = container plus bouncer.
 
 ## Files, pathlib, JSON and CSV
+> Use `pathlib.Path` for paths, `with` to close files automatically, and the `json` and `csv` modules for structured files.
 ```python
 from pathlib import Path
 import json, csv
@@ -450,6 +465,7 @@ with open("big.csv", newline="") as f:
 ! pathlib for paths, iterate for size.
 
 ## Modern Syntax Worth Knowing
+> Recent Python features that make code shorter and clearer: unpacking, the walrus operator, f-strings, `match` and type hints.
 ```python
 first, *rest = [1, 2, 3, 4]                      # unpacking
 a, b = b, a                                      # swap
@@ -463,6 +479,7 @@ match command:                                   # structural pattern matching (
 ! Reach for the idiom, not the C-style loop.
 
 ## Testing, Logging and Code Quality
+> Professional Python means **pytest** tests, the `logging` module instead of `print`, and linters and type checkers in CI.
 - **pytest**: plain `assert`, **fixtures** for setup, `@pytest.mark.parametrize` for many cases, `monkeypatch` and `unittest.mock` to replace dependencies.
 - **logging**, not `print`: `logging.getLogger(__name__)`, levels (DEBUG to CRITICAL), structured fields; configure once at start-up.
 - **Quality**: `ruff` (lint and format), `black`, `mypy`, pre-commit hooks, and CI running tests with coverage.
@@ -472,6 +489,7 @@ match command:                                   # structural pattern matching (
 ### Python in AI and Data Work
 
 ## NumPy and pandas Essentials
+> **NumPy** gives fast vectorised arrays, **pandas** gives labelled tables. Avoid Python loops; express the work as whole-array operations.
 - **NumPy**: fixed-type arrays with **vectorised** operations (no Python loop), broadcasting, and fast linear algebra. `a * 2`, `a @ b`, `np.dot`, `a.mean(axis=0)`.
 - **pandas**: `DataFrame` for tables. `df.groupby("k").agg(...)`, `df.merge(other, on="id")`, `df.loc[mask, "col"]`, `df.isna().sum()`, `df.apply` (slow) vs vectorised column ops (fast).
 - Memory tips: `dtype` choices, `category` for repeated strings, read in **chunks** for big CSVs.
@@ -479,6 +497,7 @@ match command:                                   # structural pattern matching (
 ! Vectorise: let C do the looping.
 
 ## Python Patterns for LLM Apps
+> LLM apps in Python mostly need **async concurrency with limits, retries with backoff, streaming and safe config**.
 - **Async batching**: `asyncio.gather` with a `Semaphore` to respect rate limits; **retries with exponential backoff and jitter** (`tenacity`).
 - **Streaming**: iterate response chunks and yield them (generators) to a web response.
 - **Config and secrets**: environment variables, `pydantic-settings`, never hard-code keys.
@@ -489,6 +508,7 @@ match command:                                   # structural pattern matching (
 ### Coding Answers You Should Be Able to Write
 
 ## Common Coding Snippets
+> Small functions you may be asked to write live: palindromes, anagrams, counting and flattening.
 ```python
 from collections import Counter, OrderedDict
 def is_palindrome(s):
