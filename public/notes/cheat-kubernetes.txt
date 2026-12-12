@@ -269,31 +269,17 @@ kubectl debug -it api-7d9f --image=busybox --target=app   # shell into distroles
 ### Must-Know Questions
 
 ## Kubernetes Questions
-Q*: What is a Pod and why not run Pods directly?
-A: The smallest deployable unit: containers sharing a network and volumes. Bare Pods are not recreated when they die, so you run them through a Deployment or StatefulSet that keeps the desired count.
-Q*: Deployment vs StatefulSet?
-A: A Deployment runs interchangeable stateless Pods; a StatefulSet gives each Pod a stable name, its own persistent volume and ordered start-up, for databases and brokers.
-Q*: What are the Service types?
-A: ClusterIP for internal traffic, NodePort to expose a port on every node, LoadBalancer for a cloud load balancer, and headless Services that return Pod IPs directly.
-Q*: Readiness vs liveness probe?
-A: Readiness decides whether a Pod receives traffic; liveness decides whether the container should be restarted.
-Q*: Requests vs limits?
-A: Requests are reserved and used for scheduling and autoscaling; limits are caps. Exceeding the memory limit gets the container OOMKilled; exceeding the CPU limit throttles it.
-Q*: A Pod is in CrashLoopBackOff. What do you do?
-A: `kubectl logs <pod> --previous` to see why it exited, `describe` for events and the exit code, then check config, secrets, probes and memory limits.
-Q: How does a rolling update achieve zero downtime?
-A: New Pods start and must pass readiness before old ones are removed, controlled by maxSurge and maxUnavailable; graceful SIGTERM handling finishes in-flight requests.
-Q: How does HPA work?
-A: It periodically compares a metric (usually CPU as a percentage of requests) with a target and changes the replica count between min and max.
-Q: What is a PodDisruptionBudget?
-A: A rule that limits how many replicas voluntary disruptions like node drains can take down at once, so upgrades don't cause outages.
-Q: What does each control plane component do?
-A: The API server is the front door, etcd stores cluster state, the scheduler places Pods on nodes, the controller manager runs reconciliation loops, and on each node the kubelet runs the Pods.
-Q: DaemonSet vs Job vs CronJob?
-A: A DaemonSet runs one Pod per node for agents; a Job runs Pods to completion; a CronJob creates Jobs on a schedule.
-Q: You changed a ConfigMap but the app still uses old values. Why?
-A: Env vars are fixed at container start and ConfigMap changes don't trigger a rollout; restart the Deployment or use a versioned ConfigMap name.
-Q: How do you secure workloads in Kubernetes?
-A: Least-privilege RBAC and ServiceAccounts, non-root read-only containers with dropped capabilities, Pod Security Admission, default-deny NetworkPolicies, encrypted Secrets and scanned, pinned images.
-Q: How do Pods find each other?
-A: Through Services and CoreDNS: each Service has a stable DNS name that resolves to a virtual IP, routed to ready Pods.
+? What is a Pod and why not run Pods directly? → The smallest deployable unit: containers sharing a network and volumes. Bare Pods are not recreated when they die, so you run them through a Deployment or StatefulSet that keeps the desired count.
+? Deployment vs StatefulSet? → A Deployment runs interchangeable stateless Pods; a StatefulSet gives each Pod a stable name, its own persistent volume and ordered start-up, for databases and brokers.
+? What are the Service types? → ClusterIP for internal traffic, NodePort to expose a port on every node, LoadBalancer for a cloud load balancer, and headless Services that return Pod IPs directly.
+? Readiness vs liveness probe? → Readiness decides whether a Pod receives traffic; liveness decides whether the container should be restarted.
+? Requests vs limits? → Requests are reserved and used for scheduling and autoscaling; limits are caps. Exceeding the memory limit gets the container OOMKilled; exceeding the CPU limit throttles it.
+? A Pod is in CrashLoopBackOff. What do you do? → `kubectl logs <pod> --previous` to see why it exited, `describe` for events and the exit code, then check config, secrets, probes and memory limits.
+? How does a rolling update achieve zero downtime? → New Pods start and must pass readiness before old ones are removed, controlled by maxSurge and maxUnavailable; graceful SIGTERM handling finishes in-flight requests.
+? How does HPA work? → It periodically compares a metric (usually CPU as a percentage of requests) with a target and changes the replica count between min and max.
+? What is a PodDisruptionBudget? → A rule that limits how many replicas voluntary disruptions like node drains can take down at once, so upgrades don't cause outages.
+? What does each control plane component do? → The API server is the front door, etcd stores cluster state, the scheduler places Pods on nodes, the controller manager runs reconciliation loops, and on each node the kubelet runs the Pods.
+? DaemonSet vs Job vs CronJob? → A DaemonSet runs one Pod per node for agents; a Job runs Pods to completion; a CronJob creates Jobs on a schedule.
+? You changed a ConfigMap but the app still uses old values. Why? → Env vars are fixed at container start and ConfigMap changes don't trigger a rollout; restart the Deployment or use a versioned ConfigMap name.
+? How do you secure workloads in Kubernetes? → Least-privilege RBAC and ServiceAccounts, non-root read-only containers with dropped capabilities, Pod Security Admission, default-deny NetworkPolicies, encrypted Secrets and scanned, pinned images.
+? How do Pods find each other? → Through Services and CoreDNS: each Service has a stable DNS name that resolves to a virtual IP, routed to ready Pods.

@@ -1,39 +1,36 @@
 import { Component, ElementRef, afterNextRender, computed, effect, signal, untracked, viewChild } from '@angular/core';
-import { Sheet, loadTopic, store } from './notes';
-import { CHEAT_GROUPS, CHEATS, GROUPS, READY, Topic } from './topics';
-import { PageLink, SheetGroup, SheetView } from './sheet';
+import { Sheet, loadSheet, store } from './notes';
+import { GROUPS, MOVED, SHEETS } from './topics';
+import { PageLink, Rating, SheetView } from './sheet';
 import { ThemeToggle } from './theme-toggle';
 
-type Route = { topic: string; sheet: string; section?: number };
-type Hit = { kind: 'Sheet' | 'Section' | 'Question'; title: string; where: string; href: string; hay: string };
+type Route = { id: string; card?: number };
+type Hit = { kind: 'Sheet' | 'Card' | 'Asked'; title: string; where: string; href: string; hay: string };
 
-const HOME: Route = { topic: 'missed', sheet: '01' };   // the most asked questions first
-const label = (t: Topic) => (t.cheat ? `${t.name} Cheat Sheet` : t.name);   // sidebar shows the short name
-const start = (t: Topic) => `#/${t.id}/${t.poster ? '01' : 'b'}`;   // 'b' = the Interview Basics sheet; falls back to the first sheet
-const doneKey = (topic: string, n: string) => `rev:${topic}:${n}`;
+const HOME: Route = { id: 'missed' };   // the most asked questions first
+const known = (id: string) => SHEETS.some(t => t.id === id);
+const nameOf = (id: string) => SHEETS.find(t => t.id === id)?.name ?? '';
+const areaOf = (id: string) => GROUPS.find(g => g.topics.some(t => t.id === id))?.name ?? '';
+const href = (id: string, card?: number) => `#/${id}${card ? '/' + card : ''}`;
+const doneKey = (id: string) => `rev:${id}:01`;
+const confKey = (id: string) => `conf:${id}:01`;
 
+// #/cheat-java and #/cheat-java/12 (card 12). Old links (#/spring-boot/03, #/cheat-java/01/4) still open the right sheet.
 function parseHash(hash: string): Route | null {
-  const m = hash.match(/^#\/([\w-]+)\/(\w+?)(?:\/(\d+))?$/);
-  if (!m || !READY.some(t => t.id === m[1])) return null;
-  return { topic: m[1], sheet: m[2], section: m[3] === undefined ? undefined : +m[3] };
+  const m = hash.match(/^#\/([\w-]+)(?:\/(\w+))?(?:\/(\w+))?$/);
+  if (!m) return null;
+  const id = known(m[1]) ? m[1] : MOVED[m[1]];
+  if (!id) return null;
+  const card = !m[3] && m[2] && m[2] !== '01' && /^\d+$/.test(m[2]) ? +m[2] : undefined;
+  return { id, card: card || undefined };
 }
 
 function initialRoute(): Route {
   const fromHash = parseHash(location.hash);
-  if (fromHash) return fromHash;
-  const last = parseHash('#/' + (store.get('last') ?? ''));
-  const r = last ? { topic: last.topic, sheet: last.sheet } : HOME;
-  history.replaceState(null, '', `#/${r.topic}/${r.sheet}`);
+  const last = parseHash('#/' + (store.get('last2') ?? ''));
+  const r = fromHash ?? (last ? { id: last.id } : HOME);
+  history.replaceState(null, '', href(r.id, r.card));
   return r;
-}
-
-function byLevel(list: Sheet[]) {
-  const out: { level: string; sheets: Sheet[] }[] = [];
-  for (const s of list) {
-    if (out.at(-1)?.level !== s.level) out.push({ level: s.level, sheets: [] });
-    out.at(-1)!.sheets.push(s);
-  }
-  return out;
 }
 
 @Component({
@@ -44,18 +41,18 @@ function byLevel(list: Sheet[]) {
     <a class="skip" href="#main" (click)="skipToMain($event)">Skip to content</a>
     <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ announcement() }}</p>
     <header class="top">
-      <button type="button" class="icon-btn menu" popovertarget="sidebar" aria-label="Open topic list">
+      <button type="button" class="icon-btn menu" popovertarget="sidebar" aria-label="Open cheat sheet list">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
-      <a class="logo" href="#/{{ home.topic }}/{{ home.sheet }}" aria-label="ReviseNotes home">
+      <a class="logo" [href]="homeHref" aria-label="ReviseNotes home">
         <img class="logo-mark" src="icon.svg" alt="" width="28" height="28" />
         <span class="logo-text">ReviseNotes</span>
       </a>
 
       <div class="search" (focusout)="onSearchBlur($event)">
         <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input #searchBox type="search" placeholder="Search" autocomplete="off" spellcheck="false"
-               role="combobox" aria-label="Search notes" aria-controls="search-results" aria-autocomplete="list"
+        <input #searchBox type="search" placeholder="Search sheets" autocomplete="off" spellcheck="false"
+               role="combobox" aria-label="Search cheat sheets" aria-controls="search-results" aria-autocomplete="list"
                [attr.aria-expanded]="showResults() && hits().length > 0" [attr.aria-activedescendant]="showResults() && hits().length ? 'hit-' + activeHit() : null"
                [value]="query()" (input)="onQuery($event)" (focus)="openSearch()" (keydown)="onSearchKey($event)" />
         <kbd aria-hidden="true">{{ shortcut }}</kbd>
@@ -81,46 +78,29 @@ function byLevel(list: Sheet[]) {
         }
       </div>
 
-      <button type="button" class="icon-btn" (click)="random()" aria-label="Random question (r)" title="Random question (r), weighted to shaky sheets">
+      <button type="button" class="icon-btn always" (click)="random()" aria-label="Random card (r)" title="Random card (r): opens a card with its answer hidden, weighted to sheets you rated Shaky">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
       </button>
       <app-theme-toggle />
     </header>
 
     <div class="layout">
-      <!-- One flat list, no expanding menus: every row opens its page in one tap. Cheat sheets first, then topics.
-           A topic's own sheets are listed on the topic page itself (see SheetView "Sheets in this topic"). -->
-      <nav id="sidebar" #sidebar popover aria-label="Menu" (toggle)="onDrawerToggle($event)" (click)="onNavClick($event)">
+      <nav id="sidebar" #sidebar popover aria-label="Cheat sheets" (toggle)="onDrawerToggle($event)" (click)="onNavClick($event)">
         <!-- phone drawer: a header that stays put while the list scrolls, so there is always a way out -->
         <div class="drawer-head">
-          <span class="drawer-title">Menu</span>
+          <span class="drawer-title">Cheat sheets</span>
           <button type="button" class="drawer-close" popovertarget="sidebar" popovertargetaction="hide" aria-label="Close menu">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
         </div>
 
-        <h2 class="nav-section">Cheat sheets</h2>
-        @for (g of cheatGroups; track g.name) {
-          <p class="label">{{ g.name }}</p>
-          <ul class="nav-list">
-            @for (t of g.topics; track t.id) {
-              @let here = route().topic === t.id;
-              <li>
-                <a class="nav-item" [href]="'#/' + t.id + '/01'" [class.active]="here" [attr.aria-current]="here ? 'page' : null">
-                  <span class="nav-name">{{ t.name }}</span>
-                  @if (isDone(t.id, '01')) { <svg class="tick" viewBox="0 0 24 24" role="img" aria-label="revised"><path d="M20 6 9 17l-5-5"/></svg> }
-                </a>
-              </li>
-            }
-          </ul>
-        }
-
-        <h2 class="nav-section">Topics</h2>
         @if (due().length) {
-          <p class="label">Due for revision ({{ due().length }})</p>
+          <p class="label">Due for revision</p>
           <ul class="nav-list due">
-            @for (d of due(); track d.href) {
-              <li><a class="nav-item" [href]="d.href" [class.shaky]="d.lvl === 1"><span class="nav-name">{{ d.label }}</span></a></li>
+            @for (d of due(); track d.id) {
+              <li><a class="nav-item" [href]="'#/' + d.id" [attr.aria-current]="route().id === d.id ? 'page' : null" [class.active]="route().id === d.id">
+                <span class="nav-name">{{ d.name }}</span><span class="due-days">{{ d.days }}d</span>
+              </a></li>
             }
           </ul>
         }
@@ -128,23 +108,19 @@ function byLevel(list: Sheet[]) {
           <p class="label">{{ g.name }}</p>
           <ul class="nav-list">
             @for (t of g.topics; track t.id) {
-              @let here = route().topic === t.id;
+              @let here = route().id === t.id;
+              @let lvl = rating(t.id)?.lvl;
               <li>
-                <a class="nav-item" [href]="startOf(t)" [class.active]="here" [attr.aria-current]="here ? 'page' : null">
+                <a class="nav-item" [href]="'#/' + t.id" [class.active]="here" [attr.aria-current]="here ? 'page' : null">
                   <span class="nav-name">{{ t.name }}</span>
-                  @if (t.poster) {
-                    @if (isDone(t.id, '01')) { <svg class="tick" viewBox="0 0 24 24" role="img" aria-label="revised"><path d="M20 6 9 17l-5-5"/></svg> }
-                  } @else if (progress()[t.id]; as p) {
-                    <!-- sheets revised in this topic; a tick once all are -->
-                    @if (p.done === p.total) { <svg class="tick" viewBox="0 0 24 24" role="img" aria-label="all sheets revised"><path d="M20 6 9 17l-5-5"/></svg> }
-                    @else if (p.done) { <span class="nav-count" [attr.aria-label]="p.done + ' of ' + p.total + ' sheets revised'">{{ p.done }}/{{ p.total }}</span> }
-                  }
+                  @if (lvl) { <span class="dot" [attr.data-lvl]="lvl" role="img" [attr.aria-label]="'rated ' + levelName(lvl)"></span> }
                 </a>
               </li>
             }
           </ul>
         }
-        <p class="label">Progress</p>
+        <p class="label">Your progress</p>
+        <p class="nav-note">Ratings are saved in this browser. Move them to another device with a file.</p>
         <div class="data-actions">
           <button type="button" class="btn btn-outline" (click)="exportProgress()">Export</button>
           <button type="button" class="btn btn-outline" (click)="importFile.click()">Import</button>
@@ -152,24 +128,22 @@ function byLevel(list: Sheet[]) {
         </div>
       </nav>
       <div class="resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar"
-           aria-label="Resize topic list (drag, arrow keys; double-click resets)"
+           aria-label="Resize sheet list (drag, arrow keys; double-click resets)"
            [attr.aria-valuenow]="sidebarW()" [attr.aria-valuemin]="minSidebarW" [attr.aria-valuemax]="maxSidebarW"
            (pointerdown)="startResize($event)" (keydown)="resizeKey($event)" (dblclick)="sidebarW.set(defaultSidebarW)"></div>
 
       <main class="main" id="main" tabindex="-1">
         @if (sheet(); as s) {
-          <app-sheet [topicName]="topicName()" [base]="'#/' + route().topic + '/' + s.n" [sheet]="s"
-                     [section]="route().section" [prev]="prev()" [next]="next()" [topicSheets]="topicSheets()"
-                     [done]="isDone(route().topic, s.n)" (toggleDone)="toggleDone()"
-                     [cheat]="cheat()" [rating]="rating(route().topic, s.n)" (rate)="rate($event)" [poster]="poster()" />
+          <app-sheet [sheet]="s" [area]="area()" [base]="'#/' + route().id" [card]="route().card" [quizCard]="quizCard()"
+                     [prev]="prev()" [next]="next()" [rating]="rating(route().id)" (rate)="rate($event)" />
         } @else if (error()) {
           <div class="state" role="alert">
-            <h1>Couldn't load {{ topicName() }}</h1>
+            <h1>Couldn't load {{ name() }}</h1>
             <p>{{ error() }}</p>
             <button type="button" class="btn btn-primary" (click)="retry()">Try again</button>
           </div>
         } @else {
-          <div class="state skeleton" role="status" aria-busy="true" aria-label="Loading notes">
+          <div class="state skeleton" role="status" aria-busy="true" aria-label="Loading cheat sheet">
             <span></span><span></span><span></span><span></span>
           </div>
         }
@@ -178,79 +152,44 @@ function byLevel(list: Sheet[]) {
   `,
 })
 export class App {
-  // The sidebar lists the cheat sheets first (by area), then the topics. Study order for "next topic" is READY.
-  protected readonly cheatGroups = CHEAT_GROUPS;
   protected readonly groups = GROUPS;
-  protected readonly startOf = start;
-  protected readonly home = HOME;
+  protected readonly homeHref = href(HOME.id);
   protected readonly shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
   protected readonly route = signal(initialRoute());
-  protected readonly sheets = signal<Partial<Record<string, Sheet[]>>>({});
+  protected readonly sheets = signal<Partial<Record<string, Sheet>>>({});
   protected readonly error = signal('');
   private readonly progressTick = signal(0);
-  protected readonly announcement = signal('');   // polite live region: "<sheet title>, <topic>" after each navigation
-  private announcedKey = '';
+  protected readonly announcement = signal('');   // polite live region: "<sheet title>" after each navigation
+  private announcedId = '';
+  protected readonly quizCard = signal<number | undefined>(undefined);   // set by "random card": that card starts hidden
 
-  protected readonly levels = computed(() => {
-    const out: Partial<Record<string, ReturnType<typeof byLevel>>> = {};
-    for (const [id, list] of Object.entries(this.sheets())) out[id] = byLevel(list!);
-    return out;
-  });
-  // Sheets revised per topic, shown in the sidebar as "3/16" (topics with detailed sheets only).
-  protected readonly progress = computed(() => {
-    const out: Partial<Record<string, { done: number; total: number }>> = {};
-    for (const [id, list] of Object.entries(this.sheets())) out[id] = { done: list!.filter(s => this.isDone(id, s.n)).length, total: list!.length };
-    return out;
-  });
-  // The open topic's sheets, by level, for the "Sheets in this topic" row on the page.
-  protected readonly topicSheets = computed<SheetGroup[]>(() => {
-    const t = this.route().topic, lv = this.levels()[t];
-    if (this.poster() || !lv) return [];
-    const cur = this.sheet()?.n;
-    return lv.map(l => ({ level: l.level, items: l.sheets.map(s => ({ href: `#/${t}/${s.n}`, label: s.short, done: this.isDone(t, s.n), current: s.n === cur })) }));
-  });
-  protected readonly topicName = computed(() => label(READY.find(t => t.id === this.route().topic)!));
-  protected readonly cheat = computed(() => { const c = CHEATS[this.route().topic]; return c ? `#/${c}/01` : undefined; });
-  protected readonly poster = computed(() => !!READY.find(t => t.id === this.route().topic)!.poster);
-  private readonly position = computed(() => {
-    const list = this.sheets()[this.route().topic];
-    if (!list?.length) return undefined;
-    const i = Math.max(0, list.findIndex(s => s.n === this.route().sheet));
-    return { list, i };
-  });
-  protected readonly sheet = computed(() => { const p = this.position(); return p?.list[p.i]; });
+  protected readonly name = computed(() => nameOf(this.route().id));
+  protected readonly area = computed(() => areaOf(this.route().id));
+  protected readonly sheet = computed(() => this.sheets()[this.route().id]);
+  private readonly position = computed(() => SHEETS.findIndex(t => t.id === this.route().id));
   protected readonly prev = computed<PageLink | undefined>(() => {
-    const p = this.position();
-    const s = p && p.list[p.i - 1];
-    return s && { href: `#/${this.route().topic}/${s.n}`, label: s.short, hint: 'Previous' };
+    const t = SHEETS[this.position() - 1];
+    return t && { href: href(t.id), label: t.name, hint: 'Previous sheet' };
   });
   protected readonly next = computed<PageLink | undefined>(() => {
-    const p = this.position();
-    if (!p) return undefined;
-    const s = p.list[p.i + 1];
-    if (s) return { href: `#/${this.route().topic}/${s.n}`, label: s.short, hint: 'Next' };
-    const t = READY.find((_, i, a) => a[i - 1]?.id === this.route().topic);
-    return t && { href: start(t), label: t.name, hint: 'Next topic' };
+    const t = SHEETS[this.position() + 1];
+    return t && { href: href(t.id), label: t.name, hint: 'Next sheet' };
   });
 
-  // Search over every written topic: sheet titles, section titles and interview questions.
+  // Search over every sheet: sheet titles, card titles and text, and the follow-up questions.
   protected readonly query = signal('');
   protected readonly searchOpen = signal(false);
   protected readonly activeHit = signal(0);
   private readonly index = computed(() => {
     const hits: Hit[] = [];
-    for (const t of READY) {
-      for (const s of this.sheets()[t.id] ?? []) {
-        const where = `${label(t)} › ${s.short}`;
-        const base = `#/${t.id}/${s.n}`;
-        hits.push({ kind: 'Sheet', title: s.title, where: label(t), href: base, hay: `${label(t)} ${s.title} ${s.short} ${s.sub}`.toLowerCase() });
-        s.sections.forEach((sec, i) => {
-          hits.push({ kind: 'Section', title: sec.title, where, href: `${base}/${i}`, hay: `${sec.title} ${label(t)} ${sec.blocks.map(b => b.k === 'ul' ? b.items.join(' ') : b.k === 'note' || b.k === 'tip' ? b.html : '').join(' ').replace(/<[^>]+>/g, '')}`.toLowerCase() });
-          for (const b of sec.blocks) {
-            if (b.k === 'qa') for (const p of b.pairs) hits.push({ kind: 'Question', title: p.text, where, href: `${base}/${i}`, hay: `${p.text} ${t.name}`.toLowerCase() });
-          }
-        });
+    for (const t of SHEETS) {
+      const s = this.sheets()[t.id];
+      if (!s) continue;
+      hits.push({ kind: 'Sheet', title: s.title, where: t.name, href: href(t.id), hay: `${t.name} ${s.title} ${s.sub}`.toLowerCase() });
+      for (const c of s.cards) {
+        hits.push({ kind: 'Card', title: c.title, where: t.name, href: href(t.id, c.num), hay: `${t.name} ${c.text}`.toLowerCase() });
+        for (const b of c.blocks) if (b.k === 'asks') for (const a of b.items) hits.push({ kind: 'Asked', title: a.text, where: `${t.name} › ${c.title}`, href: href(t.id, c.num), hay: `${a.text} ${t.name}`.toLowerCase() });
       }
     }
     return hits;
@@ -258,7 +197,7 @@ export class App {
   protected readonly hits = computed(() => {
     const terms = this.query().trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return [];
-    const rank = { Sheet: 0, Section: 1, Question: 2 };
+    const rank = { Sheet: 0, Card: 1, Asked: 2 };
     return this.index()
       .filter(h => terms.every(term => h.hay.includes(term)))
       .map(h => ({ h, inTitle: terms.every(term => h.title.toLowerCase().includes(term)) }))
@@ -266,8 +205,7 @@ export class App {
       .map(x => x.h)
       .slice(0, 8);
   });
-  // A result title split into plain and matched parts, so each search term gets the highlighter
-  // (pattern: matched letters marked in 21st.dev command palettes). Text only: no innerHTML.
+  // A result title split into plain and matched parts, so each search term gets the highlighter. Text only: no innerHTML.
   protected marked(title: string) {
     const terms = this.query().trim().toLowerCase().split(/\s+/).filter(Boolean);
     const lower = title.toLowerCase(), hit = new Array<boolean>(title.length).fill(false);
@@ -303,35 +241,35 @@ export class App {
     });
     effect(() => {
       const r = this.route();
-      untracked(() => this.ensure(r.topic));
-      store.set('last', `${r.topic}/${r.sheet}`);
+      untracked(() => this.ensure(r.id));
+      store.set('last2', r.id);
     });
-    // Keep the open page visible in the sidebar whenever the sheet changes.
+    // Keep the open sheet visible in the sidebar whenever it changes.
     effect(() => { this.sheet(); untracked(() => this.revealActive()); });
     effect(() => {
       const s = this.sheet();
-      document.title = s ? `${s.title} · ${this.topicName()} · ReviseNotes` : 'ReviseNotes';
+      document.title = s ? `${s.title} · ReviseNotes` : 'ReviseNotes';
       // Hash routing never reloads the page, so a screen reader hears nothing when the sheet changes: announce it.
-      // Not on first load (the browser already reads the title), and only when the sheet itself changes.
-      const key = s ? `${this.route().topic}/${s.n}` : '';
+      // Not on first load (the browser already reads the title).
+      const id = s ? this.route().id : '';
       untracked(() => {
-        if (key && key !== this.announcedKey) {
-          if (this.announcedKey !== '') this.announcement.set(`${s!.title}, ${this.topicName()}`);
-          this.announcedKey = key;
+        if (id && id !== this.announcedId) {
+          if (this.announcedId !== '') this.announcement.set(s!.title);
+          this.announcedId = id;
         }
       });
     });
-    // Load the other written topics in the background: search and the due list need them.
-    afterNextRender(() => setTimeout(() => READY.forEach(t => this.ensure(t.id)), 400));
+    // Load the other sheets in the background: search, the due list and "random card" need them.
+    afterNextRender(() => setTimeout(() => SHEETS.forEach(t => this.ensure(t.id)), 400));
   }
 
   private async ensure(id: string) {
     if (this.sheets()[id]) return;
     try {
-      const list = await loadTopic(id);
-      this.sheets.update(s => ({ ...s, [id]: list }));
+      const s = await loadSheet(id);
+      this.sheets.update(all => ({ ...all, [id]: s }));
     } catch (e) {
-      if (id === this.route().topic) this.error.set(`The notes file could not be fetched (${(e as Error).message}). Check that the app is running, then try again.`);
+      if (id === this.route().id) this.error.set(`The notes file could not be fetched (${(e as Error).message}). Check that the app is running, then try again.`);
     }
   }
 
@@ -342,12 +280,13 @@ export class App {
     document.getElementById('main')?.scrollIntoView({ block: 'start' });
   }
 
-  protected retry() { this.error.set(''); this.ensure(this.route().topic); }
+  protected retry() { this.error.set(''); this.ensure(this.route().id); }
 
   protected onHash() {
     const r = parseHash(location.hash);
-    if (!r) { history.replaceState(null, '', `#/${HOME.topic}/${HOME.sheet}`); this.route.set(HOME); }
+    if (!r) { history.replaceState(null, '', href(HOME.id)); this.route.set(HOME); }
     else this.route.set(r);
+    if (this.quizCard() !== r?.card) this.quizCard.set(undefined);
     const nav = this.sidebar().nativeElement;
     if (nav.matches(':popover-open')) nav.hidePopover();
   }
@@ -356,9 +295,9 @@ export class App {
   private revealActive(center = false) {
     requestAnimationFrame(() => {
       const nav = this.sidebar().nativeElement;
-      const a = nav.querySelector<HTMLElement>('a.active');
+      const a = nav.querySelector<HTMLElement>('a.active:not(.due a)') ?? nav.querySelector<HTMLElement>('a.active');
       if (!a) return;
-      // measured against the sidebar itself: offsetTop is relative to the positioned .sheets list, not the sidebar
+      // measured against the sidebar itself: offsetTop is relative to the positioned list, not the sidebar
       const top = a.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop, bottom = top + a.offsetHeight;
       if (center || top < nav.scrollTop || bottom > nav.scrollTop + nav.clientHeight) nav.scrollTop = top - nav.clientHeight / 2;
     });
@@ -399,46 +338,42 @@ export class App {
     if ((e.target as Element).closest('a') && nav.matches(':popover-open')) nav.hidePopover();
   }
 
-  protected isDone(topic: string, n: string) { this.progressTick(); return store.get(doneKey(topic, n)) === '1'; }
-  protected toggleDone() {
-    const s = this.sheet();
-    if (!s) return;
-    const key = doneKey(this.route().topic, s.n);
-    if (this.isDone(this.route().topic, s.n)) store.del(key); else store.set(key, '1');
-    this.progressTick.update(v => v + 1);
-  }
-
-  protected rating(topic: string, n: string) {
+  // Progress: one rating per sheet (Shaky / OK / Solid) and the date. Rating a sheet also marks it revised.
+  protected readonly levelName = (lvl: number) => ['', 'Shaky', 'OK', 'Solid'][lvl];
+  protected rating(id: string): Rating | null {
     this.progressTick();
-    const v = store.get(`conf:${topic}:${n}`);
+    const v = store.get(confKey(id));
     if (!v) return null;
     const [lvl, date] = v.split('|');
     return { lvl: +lvl, date };
   }
   protected rate(lvl: number) {
-    const s = this.sheet();
-    if (!s) return;
-    const t = this.route().topic;
-    store.set(`conf:${t}:${s.n}`, `${lvl}|${new Date().toISOString().slice(0, 10)}`);
-    store.set(doneKey(t, s.n), '1');
+    const id = this.route().id;
+    if (this.rating(id)?.lvl === lvl) { store.del(confKey(id)); store.del(doneKey(id)); }   // tap the chosen level again to clear it
+    else { store.set(confKey(id), `${lvl}|${new Date().toISOString().slice(0, 10)}`); store.set(doneKey(id), '1'); }
     this.progressTick.update(v => v + 1);
   }
   // Spaced revision: shaky sheets come back after 2 days, OK after 7, solid after 21.
   protected readonly due = computed(() => {
-    const gap = [2, 7, 21], out: { href: string; label: string; lvl: number }[] = [];
-    for (const t of READY) for (const s of this.sheets()[t.id] ?? []) {
-      const r = this.rating(t.id, s.n);
-      if (r && (Date.now() - Date.parse(r.date)) / 864e5 >= gap[r.lvl - 1]) out.push({ href: `#/${t.id}/${s.n}`, label: `${t.name} › ${s.short}`, lvl: r.lvl });
+    const gap = [2, 7, 21], out: { id: string; name: string; lvl: number; days: number }[] = [];
+    for (const t of SHEETS) {
+      const r = this.rating(t.id);
+      const days = r ? Math.floor((Date.now() - Date.parse(r.date)) / 864e5) : 0;
+      if (r && days >= gap[r.lvl - 1]) out.push({ id: t.id, name: t.name, lvl: r.lvl, days });
     }
-    return out.sort((a, b) => a.lvl - b.lvl).slice(0, 8);
+    return out.sort((a, b) => a.lvl - b.lvl || b.days - a.days).slice(0, 6);
   });
+
+  // "Random card": a card from any loaded sheet, opened with its answer hidden. Shaky sheets are picked more often.
   protected random() {
-    READY.forEach(t => this.ensure(t.id));
-    const qs = this.index().filter(h => h.kind === 'Question');
-    if (!qs.length) return;
-    const weak = qs.filter(h => { const m = h.href.match(/#\/([\w-]+)\/(\w+)/)!; return this.rating(m[1], m[2])?.lvl === 1; });
-    const pool = weak.length && Math.random() < 0.6 ? weak : qs;
-    this.go(pool[Math.floor(Math.random() * pool.length)].href);
+    SHEETS.forEach(t => this.ensure(t.id));
+    const all = SHEETS.flatMap(t => (this.sheets()[t.id]?.cards ?? []).map(c => ({ id: t.id, num: c.num })));
+    if (!all.length) return;
+    const weak = all.filter(c => this.rating(c.id)?.lvl === 1);
+    const pool = weak.length && Math.random() < 0.6 ? weak : all;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    this.quizCard.set(pick.num);
+    this.go(href(pick.id, pick.num));
   }
   protected exportProgress() {
     const o: Record<string, string> = {};
@@ -457,7 +392,7 @@ export class App {
     input.value = '';
   }
 
-  protected openSearch() { this.searchOpen.set(true); READY.forEach(t => this.ensure(t.id)); }
+  protected openSearch() { this.searchOpen.set(true); SHEETS.forEach(t => this.ensure(t.id)); }
   protected onQuery(e: Event) { this.query.set((e.target as HTMLInputElement).value); this.activeHit.set(0); this.searchOpen.set(true); }
   protected onSearchBlur(e: FocusEvent) {
     if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) this.searchOpen.set(false);
@@ -469,11 +404,11 @@ export class App {
     else if (e.key === 'Enter' && n) { e.preventDefault(); this.go(this.hits()[this.activeHit()].href); }
     else if (e.key === 'Escape') { this.query.set(''); this.searchBox().nativeElement.blur(); }
   }
-  protected go(href: string) {
+  protected go(target: string) {
     this.query.set('');
     this.searchOpen.set(false);
     this.searchBox().nativeElement.blur();
-    if (location.hash === href) this.onHash(); else location.hash = href;
+    if (location.hash === target) this.onHash(); else location.hash = target;
   }
   protected onKey(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {

@@ -165,21 +165,12 @@ jstack <pid> | grep -A 20 <hex-tid>   # what that thread is executing
 ### Must-Know Questions
 
 ## Linux & Debugging Questions
-Q*: Process vs thread?
-A: A process has its own memory space; threads run inside a process and share its memory, which makes them cheaper but means shared data needs synchronization.
-Q*: What does load average mean?
-A: The average number of tasks running or waiting for CPU (and, on Linux, waiting on disk I/O) over 1, 5 and 15 minutes; compare it with the CPU core count.
-Q*: The server has little free memory. Is that a problem?
-A: Not by itself: Linux uses spare memory for page cache and frees it on demand. Check the "available" column and whether the system is swapping.
-Q*: An API became slow. How do you investigate?
-A: Find the scope and when it started (deploy?), check latency, errors and resource metrics, use traces to see where time goes, then drill into slow queries, thread dumps, GC and connection pools. Roll back if a deploy caused it.
-Q*: How do you find which part of a Java app uses CPU?
-A: `top -H` on the process to find the hot thread, convert its id to hex, and look it up in a `jstack` thread dump; also check GC activity.
-Q: SIGTERM vs SIGKILL?
-A: SIGTERM asks the process to shut down and can be handled for cleanup; SIGKILL stops it immediately and cannot be caught.
-Q: Disk is full but you deleted big logs. Why is space not freed?
-A: A process still holds the deleted file open; find it with `lsof +L1` and restart it or truncate the file instead of deleting.
-Q: What is iowait and what is steal time?
-A: iowait is CPU idle while waiting on disk I/O; steal is time the hypervisor gave your virtual CPU to other VMs.
-Q: What do you do first in a production outage?
-A: Mitigate: roll back, fail over or disable the feature to restore service, communicate status, and investigate the root cause afterwards in a blameless postmortem.
+? Process vs thread? → A process has its own memory space; threads run inside a process and share its memory, which makes them cheaper but means shared data needs synchronization.
+? What does load average mean? → The average number of tasks running or waiting for CPU (and, on Linux, waiting on disk I/O) over 1, 5 and 15 minutes; compare it with the CPU core count.
+? The server has little free memory. Is that a problem? → Not by itself: Linux uses spare memory for page cache and frees it on demand. Check the "available" column and whether the system is swapping.
+? An API became slow. How do you investigate? → Find the scope and when it started (deploy?), check latency, errors and resource metrics, use traces to see where time goes, then drill into slow queries, thread dumps, GC and connection pools. Roll back if a deploy caused it.
+? How do you find which part of a Java app uses CPU? → `top -H` on the process to find the hot thread, convert its id to hex, and look it up in a `jstack` thread dump; also check GC activity.
+? SIGTERM vs SIGKILL? → SIGTERM asks the process to shut down and can be handled for cleanup; SIGKILL stops it immediately and cannot be caught.
+? Disk is full but you deleted big logs. Why is space not freed? → A process still holds the deleted file open; find it with `lsof +L1` and restart it or truncate the file instead of deleting.
+? What is iowait and what is steal time? → iowait is CPU idle while waiting on disk I/O; steal is time the hypervisor gave your virtual CPU to other VMs.
+? What do you do first in a production outage? → Mitigate: roll back, fail over or disable the feature to restore service, communicate status, and investigate the root cause afterwards in a blameless postmortem.

@@ -176,21 +176,12 @@ Stream      XADD / XREADGROUP                        event log with consumer gro
 ### Must-Know Questions
 
 ## Caching Questions
-Q*: What is caching and why use it?
-A: Keeping copies of frequently read, expensive data in a faster store, which cuts latency and load on the database or downstream service.
-Q*: Explain cache-aside.
-A: The app checks the cache first; on a miss it reads the database, stores the result with a TTL, and returns it. On writes it updates the database and deletes the cache key.
-Q*: How do you keep the cache consistent with the database?
-A: Use TTLs to bound staleness, delete keys on writes (not update), and for distributed systems publish change events so every service evicts its copy.
-Q*: What is a cache stampede and how do you prevent it?
-A: Many requests miss the same expired hot key and hit the database together. Prevent with a lock so one request reloads, refresh-ahead, or serving stale data while revalidating.
-Q*: How does @Cacheable work, and when does it not?
-A: A proxy checks the cache before calling the method and stores the result after. It does not work when the method is called from the same class, because the call skips the proxy.
-Q: Local cache vs Redis?
-A: A local cache is fastest but each instance has its own possibly inconsistent copy; Redis is shared across instances and survives restarts but costs a network hop.
-Q: LRU vs LFU?
-A: LRU evicts what was used least recently; LFU evicts what is used least often. LFU suits stable popular items; LRU adapts faster to change.
-Q: What is a semantic cache?
-A: A cache for LLM answers keyed by query embeddings, returning a stored answer when a new query is similar enough to a past one.
-Q: What should you not cache?
-A: Rapidly changing data where staleness is harmful, user-specific sensitive data in shared caches, and data that is cheap to fetch.
+? What is caching and why use it? → Keeping copies of frequently read, expensive data in a faster store, which cuts latency and load on the database or downstream service.
+? Explain cache-aside. → The app checks the cache first; on a miss it reads the database, stores the result with a TTL, and returns it. On writes it updates the database and deletes the cache key.
+? How do you keep the cache consistent with the database? → Use TTLs to bound staleness, delete keys on writes (not update), and for distributed systems publish change events so every service evicts its copy.
+? What is a cache stampede and how do you prevent it? → Many requests miss the same expired hot key and hit the database together. Prevent with a lock so one request reloads, refresh-ahead, or serving stale data while revalidating.
+? How does @Cacheable work, and when does it not? → A proxy checks the cache before calling the method and stores the result after. It does not work when the method is called from the same class, because the call skips the proxy.
+? Local cache vs Redis? → A local cache is fastest but each instance has its own possibly inconsistent copy; Redis is shared across instances and survives restarts but costs a network hop.
+? LRU vs LFU? → LRU evicts what was used least recently; LFU evicts what is used least often. LFU suits stable popular items; LRU adapts faster to change.
+? What is a semantic cache? → A cache for LLM answers keyed by query embeddings, returning a stored answer when a new query is similar enough to a past one.
+? What should you not cache? → Rapidly changing data where staleness is harmful, user-specific sensitive data in shared caches, and data that is cheap to fetch.
