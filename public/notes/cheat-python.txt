@@ -1,250 +1,519 @@
-# 01 | Python Interview Cheat Sheet | Core language, data structures, OOP, and the gotchas interviewers love, with short examples. | Python on one page
+# 01 | Python Interview Cheat Sheet | Core language, data structures, functions, OOP, the GIL and asyncio, memory, typing and tooling, with a simple answer for each question and the gotchas interviewers love. | Python
 
-### Core
+### Core Language
 
-## Types, Mutability & Equality
-> **Immutable:** `int, float, str, tuple, frozenset, bytes`. **Mutable:** `list, dict, set`. Everything is an object; variables are names bound to objects.
+## Python in a Nutshell
+> Python is a **high-level, dynamically typed, strongly typed** language. Source is compiled to **bytecode**, which the interpreter (CPython) runs. Blocks are defined by **indentation**.
+- **Dynamic typing**: a name can be rebound to any type; types are checked at run time. **Strong typing**: no silent coercion, `"1" + 1` raises `TypeError`.
+- "Interpreted" is half true: CPython compiles to `.pyc` bytecode, then a virtual machine executes it.
+- Everything is an **object**, including functions and classes.
+? Is Python interpreted or compiled? → Both: source is compiled to bytecode, and the interpreter executes that bytecode.
+? Dynamic or static typing, strong or weak? → Dynamic and strong: types are checked at run time and Python will not silently mix incompatible types.
+! Dynamic means checked late. Strong means never guessed.
+
+## Names, Objects and Mutability
+> Variables are **names bound to objects**, not boxes holding values. **Immutable** objects (`int`, `float`, `str`, `tuple`, `frozenset`, `bytes`) cannot change; **mutable** ones (`list`, `dict`, `set`) can.
 ```python
-a = [1, 2]; b = a; b.append(3)     # a is [1, 2, 3] (same object)
-a == b      # equal values          a is b   # same object
-def f(x=[]): x.append(1); return x   # BUG: default is created once -> f() f() gives [1] then [1, 1]
-def g(x=None): x = [] if x is None else x
+a = [1, 2]; b = a; b.append(3)      # a is [1, 2, 3]: two names, one object
+a == b       # same value (equality)        a is b   # same object (identity)
+def f(x=[]): x.append(1); return x  # BUG: the default is created once, at definition time
+f(); f()                            # [1] then [1, 1]
+def g(x=None):
+    x = [] if x is None else x      # the fix
 ```
-! Never use a mutable default argument.
+- `==` compares **values**, `is` compares **identity**. Use `is` only for `None`, `True`, `False`.
+- Small integers (-5 to 256) are cached, so `is` can look right by accident. Do not rely on it.
+? Why should you not use a mutable default argument? → The default is evaluated once and shared by every call, so changes persist between calls. Use `None` and create the object inside.
+? == vs is? → `==` asks "same value?"; `is` asks "same object?".
+! Names are labels on objects. Copying a name copies the label, not the thing.
 
-## Truthiness & Useful Built-ins
+## Shallow vs Deep Copy
+> A **shallow copy** creates a new container but reuses the same inner objects. A **deep copy** recursively copies everything.
 ```python
-bool([]), bool(""), bool(0), bool(None)   # all False
-len, sum, min, max, sorted, reversed, enumerate, zip, any, all, range, map, filter
-for i, x in enumerate(items, 1): ...      for a, b in zip(xs, ys): ...
+import copy
+a = [[1, 2], [3]]
+b = copy.copy(a)        # or a[:] or list(a): new outer list, same inner lists
+c = copy.deepcopy(a)    # fully independent
+b[0].append(99)         # a[0] changes too; c[0] does not
 ```
-- `sorted` returns a new list, `list.sort()` sorts in place; key functions: `sorted(d.items(), key=lambda kv: kv[1])`.
-! Prefer `enumerate` and `zip` over index loops.
+- Slicing, `list()`, `dict()`, `.copy()` are all **shallow**. Deep copy is slower and handles cycles.
+? Shallow vs deep copy? → Shallow copies the container only, so nested mutable objects are shared. Deep copies every level.
+! Shallow = new box, same contents.
+
+## Truthiness and Useful Built-ins
+```python
+bool([]), bool(""), bool(0), bool(None), bool({})      # all False; everything else is True
+for i, x in enumerate(items, 1): ...                    for a, b in zip(xs, ys): ...
+any(x > 3 for x in xs)    all(x > 0 for x in xs)        sorted(d.items(), key=lambda kv: kv[1], reverse=True)
+```
+- `sorted()` returns a **new** list; `list.sort()` sorts **in place**. Both use **Timsort**: stable, O(n log n).
+- Prefer `enumerate` and `zip` over index loops; use `any`/`all` with generator expressions (they short-circuit).
+? How does a loop's else run? → A `for ... else` block runs only if the loop finished without hitting `break`.
+! Empty means false.
 
 ## Strings
+> Strings are **immutable sequences of Unicode characters**. Because they are immutable they are hashable, safe to share, and can be interned, so they work as dict keys.
 ```python
-s = "Hello"; s[::-1]  # "olleH"      f"{name} is {age:>3}"      ", ".join(parts)      s.split(",")
-s.strip(), s.lower(), s.startswith("He"), "ell" in s, s.replace("l", "L"), s.find("z")  # -1
+s = "Hello"; s[::-1]                    # "olleH"  (the way to reverse a string)
+f"{name} is {age:>3}"                    # f-strings: the modern formatting
+", ".join(parts)    s.split(",")    s.strip()    s.lower()    "ell" in s    s.find("z")  # -1;  s.index("z") raises ValueError
 ```
-- Strings are immutable; build large strings with `join`, not `+=` in a loop.
-! f-strings are the modern formatting.
+- Build big strings with **`"".join(list)`**, not `+=` in a loop (which copies each time).
+- `find` returns -1 when missing; `index` raises an error.
+? Why are strings immutable? → Safe to share and cache, usable as dict keys, and thread-safe. Changing a string creates a new one.
+! Join, don't concatenate in a loop.
 
 ### Data Structures
 
 ## List, Tuple, Set, Dict
+| Type | Ordered | Mutable | Duplicates | Lookup |
+|---|---|---|---|---|
+| list | Yes | Yes | Yes | O(n) membership, O(1) index |
+| tuple | Yes | No | Yes | Hashable if its items are |
+| set | No | Yes | No | O(1) membership |
+| dict | Insertion order | Yes | Unique keys | O(1) average by key |
 ```python
-nums = [3, 1, 2]; nums.append(4); nums.extend([5]); nums.pop(); nums[1:3]; nums.insert(0, 9)
-t = (1, 2)            # immutable, hashable, can be a dict key
-s = {1, 2, 3};  s & {2, 3, 4};  s | {9};  s - {1}       # set ops, O(1) membership
-d = {"a": 1}; d.get("z", 0); d.setdefault("k", []).append(1); d.items(); d | {"b": 2}
+t = (1, 2)                               # immutable, can be a dict key
+s = {1, 2, 3};  s & {2, 3, 4};  s | {9};  s - {1}      # intersection, union, difference
+d = {"a": 1}; d.get("z", 0); d.setdefault("k", []).append(1); d | {"b": 2}; d.items()
 ```
-- Dicts keep **insertion order**. Keys must be hashable (no lists).
-! Membership: `in set/dict` is O(1); `in list` is O(n).
+- Use a **set** to remove duplicates or test membership; a **tuple** for fixed records; a **dict** for lookups.
+? List vs tuple? → Lists are mutable and for growing collections; tuples are immutable, hashable if their contents are, and signal "fixed record".
+! Membership in a set or dict is O(1), in a list O(n).
 
-## Comprehensions & Generators
+## How a Dict Works
+> A **dict** is a **hash table**: the key's `hash()` picks a slot in an array, so lookup, insert and delete are **O(1) on average**. Keys must be **hashable** (immutable, with a stable hash).
+- Collisions are resolved by **open addressing**; the table **resizes** as it fills. Dicts keep **insertion order** (guaranteed since 3.7).
+- Lists are not hashable because they can change after being used as a key, which would break lookup. Tuples of hashable items are fine.
+- Defining `__eq__` without `__hash__` makes a class unhashable.
+? Why must dict keys be hashable? → The dict finds a key by its hash. If the object could change, its hash would change and the dict could never find it again.
+! Hash picks the drawer, equality checks the label.
+
+## Comprehensions
 ```python
-squares = [x*x for x in range(5) if x % 2 == 0]       # list
-index   = {w: len(w) for w in words}                    # dict
-uniq    = {x % 3 for x in range(10)}                    # set
-total   = sum(x*x for x in range(10**6))                # generator: lazy, O(1) memory
-def gen(n):
-    for i in range(n): yield i
+squares = [x*x for x in range(10) if x % 2 == 0]     # list comprehension
+index   = {w: len(w) for w in words}                  # dict comprehension
+unique  = {x % 3 for x in range(10)}                  # set comprehension
+total   = sum(x*x for x in range(10**6))              # generator expression: lazy, O(1) memory
 ```
-- A generator produces values one at a time with `yield`; it can be consumed once.
-! Square brackets build a list; parentheses build a lazy generator.
+- A comprehension is **shorter and usually faster** than an append loop. Keep them to one condition; use a loop if it gets hard to read.
+- **Square brackets build the whole list** in memory; **parentheses build a lazy generator**.
+? List comprehension vs generator expression? → The list builds everything now and can be reused. The generator produces items on demand, uses constant memory, and can be consumed once.
+! Brackets: now and all. Parentheses: later and one by one.
 
-## collections & itertools
+## Generators and Iterators
+> An **iterator** has `__iter__` and `__next__` and gives values one at a time. A **generator function** uses `yield` to produce one value per call and **pauses**, keeping its local state until resumed.
+```python
+def read_lines(path):
+    with open(path) as f:
+        for line in f:                 # the file is itself a lazy iterator
+            yield line.strip()
+
+for row in read_lines("huge.log"): ...   # never loads the whole file
+```
+- **Iterable** (can give an iterator: list, str, dict) vs **iterator** (the object doing the walking, one pass). `yield` pauses and resumes; `return` ends for good.
+- Use generators for **huge or infinite streams** and pipelines.
+? How do you read a huge file without loading it? → Iterate the file object line by line (or a generator wrapping it), so only one line is in memory at a time.
+? yield vs return? → `return` ends the function. `yield` hands back a value and pauses so the function can continue later.
+! A generator is a function with a bookmark.
+
+## collections, heapq and itertools
 ```python
 from collections import Counter, defaultdict, deque, namedtuple
-Counter("banana").most_common(1)       # [('a', 3)]
-g = defaultdict(list); g["x"].append(1)
-q = deque([1, 2]); q.appendleft(0); q.popleft()      # O(1) both ends
-import heapq; h = []; heapq.heappush(h, 3); heapq.heappop(h)     # min-heap
-from itertools import permutations, combinations, groupby, accumulate
+Counter("banana").most_common(1)        # [('a', 3)]: frequencies, top k
+g = defaultdict(list); g["x"].append(1)  # no KeyError on a missing key
+q = deque([1, 2]); q.appendleft(0); q.popleft()      # O(1) at both ends (a list's pop(0) is O(n))
+import heapq; h = []; heapq.heappush(h, 3); heapq.heappop(h); heapq.nlargest(3, nums)
+heapq.heappush(h, -x)                    # max-heap trick: store negatives
+from itertools import permutations, combinations, groupby, accumulate, chain, islice
 ```
-! `deque` for queues, `heapq` for priority queues, `Counter` for frequencies.
+? When do you use deque instead of a list? → For queues: appending and popping at both ends is O(1), whereas `list.pop(0)` shifts everything, O(n).
+? How do you implement a max-heap in Python? → `heapq` is a min-heap, so push negated values (or wrap items in a class with reversed comparison).
+? How do you find the k most frequent elements? → `Counter(items).most_common(k)`, or a heap of size k for streams.
+! deque for queues, heapq for priorities, Counter for counting.
 
-### Functions & OOP
+### Functions
 
-## Functions, *args, **kwargs
+## Arguments, *args and **kwargs
 ```python
 def f(a, b=2, *args, key=None, **kwargs): ...
-f(1, 2, 3, 4, key=5, x=6)       # args=(3,4)  kwargs={'x': 6}
-add = lambda a, b: a + b
-def outer():
+f(1, 2, 3, 4, key=5, x=6)       # a=1 b=2 args=(3, 4) key=5 kwargs={'x': 6}
+def g(a, /, b, *, c): ...         # a positional-only, c keyword-only
+nums = [1, 2]; f(*nums)           # unpack a list into arguments;  f(**{"key": 1}) unpacks a dict
+```
+- `*args` collects extra positional arguments into a **tuple**; `**kwargs` collects extra keyword arguments into a **dict**.
+- Order: positional, default, `*args`, keyword-only, `**kwargs`.
+? What are *args and **kwargs? → `*args` captures extra positional arguments as a tuple; `**kwargs` captures extra named arguments as a dict. They also unpack sequences and dicts when calling.
+! Star for a tuple, double star for a dict.
+
+## Closures and Scope
+> A **closure** is a function that remembers variables from the scope where it was defined, even after that scope has returned.
+```python
+def counter():
     n = 0
     def inc():
-        nonlocal n; n += 1; return n
+        nonlocal n          # rebind the enclosing variable, not a new local
+        n += 1
+        return n
     return inc
+
+c = counter(); c(); c()     # 1, 2
+fns = [lambda: i for i in range(3)]       # trap: all return 2 (late binding)
+fns = [lambda i=i: i for i in range(3)]   # fix: bind the value now
 ```
-- Functions are first-class. Scope order: **LEGB** (Local, Enclosing, Global, Built-in).
-! Assigning inside a function makes the name local unless `global`/`nonlocal`.
+- Name lookup follows **LEGB**: Local, Enclosing, Global, Built-in. Use `nonlocal` and `global` to rebind.
+- Closures capture **variables, not values**, so loops create the late-binding trap.
+? What is a closure? → An inner function that keeps access to the variables of its enclosing function after that function has finished.
+! The function carries its birthplace with it.
 
 ## Decorators
-> A decorator wraps a function to add behaviour.
+> A **decorator** is a function that takes a function and returns a new function, adding behaviour (logging, timing, caching, auth) without changing the original. `@deco` is shorthand for `f = deco(f)`.
 ```python
 import functools, time
-def timer(fn):
-    @functools.wraps(fn)
-    def wrap(*a, **k):
-        t = time.perf_counter(); r = fn(*a, **k)
-        print(fn.__name__, time.perf_counter() - t); return r
-    return wrap
-@timer
-def work(): ...
-```
-- Built-ins: `@staticmethod`, `@classmethod`, `@property`, `@functools.lru_cache`.
-! `@dec` is just `f = dec(f)`.
 
-## Classes & Dunder Methods
+def timed(fn):
+    @functools.wraps(fn)                # keeps the name and docstring of fn
+    def wrapper(*args, **kwargs):
+        t = time.perf_counter()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            print(f"{fn.__name__} took {time.perf_counter() - t:.3f}s")
+    return wrapper
+
+def retry(times):                       # a decorator that takes arguments: one more level
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*a, **k):
+            for i in range(times):
+                try: return fn(*a, **k)
+                except Exception:
+                    if i == times - 1: raise
+        return wrapper
+    return deco
+```
+- Built-in ones: `@property`, `@staticmethod`, `@classmethod`, `@functools.lru_cache`, `@dataclass`.
+? Why use functools.wraps? → Without it the wrapper replaces the function's `__name__`, docstring and signature, which breaks debugging and introspection.
+? How do you write a decorator that takes arguments? → A factory that takes the arguments and returns the real decorator, which returns the wrapper (three nested functions).
+! A decorator wraps a function like gift paper.
+
+## functools and Functional Tools
 ```python
-from dataclasses import dataclass
+from functools import lru_cache, partial, reduce
+@lru_cache(maxsize=None)            # memoise; same as @functools.cache
+def fib(n): return n if n < 2 else fib(n-1) + fib(n-2)
+
+pow2 = partial(pow, exp=2)          # fix some arguments
+reduce(lambda a, b: a * b, [1, 2, 3, 4])      # 24
+list(map(str, [1, 2])); list(filter(None, [0, 1, 2]))      # prefer comprehensions
+```
+- `lru_cache` needs **hashable arguments** and keeps results in memory; use `.cache_clear()` when needed.
+! Cache pure functions, partial-apply the rest.
+
+### Classes and OOP
+
+## Classes, self and Instance Creation
+> A **class** is a blueprint; `self` is the instance the method is called on (passed automatically). `__new__` creates the object, `__init__` initialises it.
+```python
 class Account:
-    def __init__(self, owner, bal=0): self.owner, self._bal = owner, bal
+    bank = "ABC"                           # class attribute: shared by all instances
+    def __init__(self, owner, balance=0):
+        self.owner = owner                  # instance attribute: one per object
+        self.balance = balance
+    def deposit(self, amount):
+        self.balance += amount
+        return self
+```
+- `__new__` is rarely overridden (singletons, immutable subclasses). `__init__` is where you set attributes.
+- Assigning `obj.bank = ...` creates an **instance** attribute that shadows the class one.
+? __init__ vs __new__? → `__new__` allocates and returns the new object; `__init__` then sets it up. You almost always only write `__init__`.
+? What is self? → The instance the method is running on, passed as the first argument by convention.
+! Class holds the plan, instance holds the data.
+
+## Instance, Class and Static Methods
+| Method | First argument | Use for |
+|---|---|---|
+| instance | `self` | Work with one object's data |
+| `@classmethod` | `cls` | Alternative constructors, class-level state |
+| `@staticmethod` | none | A utility that lives in the class for organisation |
+```python
+class Date:
+    def __init__(self, y, m, d): self.y, self.m, self.d = y, m, d
+    @classmethod
+    def from_string(cls, s): return cls(*map(int, s.split("-")))     # works for subclasses too
+    @staticmethod
+    def is_leap(y): return y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)
+```
+? classmethod vs staticmethod? → A classmethod receives the class (so it works with subclasses and builds instances). A staticmethod receives nothing and is just a namespaced function.
+! cls builds, self acts, static just lives here.
+
+## Dunder (Magic) Methods
+- `__str__` is the **readable** text for users (`print`); `__repr__` is the **unambiguous** text for developers (debugging). Always define `__repr__`.
+- `__eq__` and `__hash__` go together: if you define `__eq__`, define `__hash__` (equal objects must hash equally) or the class becomes unhashable.
+- `__len__`, `__getitem__`, `__iter__`, `__contains__` make objects behave like collections; `__call__` makes them callable; `__enter__` / `__exit__` make context managers.
+- `__lt__` etc. enable sorting; `functools.total_ordering` fills in the rest.
+? __str__ vs __repr__? → `__str__` is for end users; `__repr__` is for developers and should ideally look like the code that recreates the object.
+! repr for programmers, str for people.
+
+## Inheritance, super() and the MRO
+> A subclass reuses and overrides its parent. With multiple inheritance Python uses the **MRO** (method resolution order), computed by **C3 linearisation**, to decide which class's method is called first. `super()` follows that order.
+```python
+class A:
+    def hi(self): return "A"
+class B(A):
+    def hi(self): return "B" + super().hi()
+class C(A):
+    def hi(self): return "C" + super().hi()
+class D(B, C): pass
+D().hi()                 # "BCA"       D.__mro__ = D, B, C, A, object
+```
+- The **diamond problem** (D inherits B and C, which both inherit A) is solved because A appears **once**, after B and C, in the MRO.
+- Prefer **composition** over deep inheritance.
+? What is the MRO? → The ordered list of classes Python searches for a method. Inspect it with `Class.__mro__`.
+? How does Python solve the diamond problem? → C3 linearisation produces a consistent order where each class appears once and children come before parents, and `super()` follows it.
+! Left to right, children before parents.
+
+## Dataclasses, Properties and Duck Typing
+```python
+from dataclasses import dataclass, field
+
+@dataclass(frozen=True, slots=True)
+class Item:
+    name: str
+    price: float
+    tags: list[str] = field(default_factory=list)      # never a bare mutable default
+
+class Temp:
+    def __init__(self): self._c = 0
     @property
-    def balance(self): return self._bal
-    def __repr__(self): return f"Account({self.owner!r}, {self._bal})"
-    def __eq__(self, o): return self.owner == o.owner
-@dataclass(frozen=True)
-class Point: x: int; y: int
+    def fahrenheit(self): return self._c * 9 / 5 + 32      # computed attribute, no parentheses
 ```
-- Inheritance: `class B(A)`, `super().__init__()`. MRO decides method lookup in multiple inheritance. `__slots__` saves memory.
-! `__repr__` is for developers, `__str__` for users.
+- `@dataclass` generates `__init__`, `__repr__`, `__eq__` from annotated fields. `frozen=True` makes it immutable and hashable; `slots=True` saves memory.
+- **Duck typing**: "if it walks like a duck": code cares what an object can do, not its class. Use `typing.Protocol` to describe that shape and **ABCs** to enforce a base contract.
+? When use a dataclass vs Pydantic? → Dataclasses are plain containers with no validation. Pydantic validates and converts data at run time (API input, config).
+! Describe the data, let Python write the boilerplate.
 
-## Exceptions & Context Managers
+## Exceptions
 ```python
-try: risky()
-except (ValueError, KeyError) as e: log(e)
-else: ok()              # no exception
-finally: cleanup()      # always
-with open("f.txt") as f: data = f.read()      # closes the file even on error
-class NotFound(Exception): ...
+try:
+    value = int(text)
+except ValueError as e:                 # catch the specific error
+    raise InvalidInput("bad number") from e      # chain: keeps the original cause
+else:
+    process(value)                       # runs only if no exception
+finally:
+    cleanup()                            # always runs
 ```
-! Catch specific exceptions; never a bare `except:`.
+- Define your own errors by subclassing `Exception`. **Never use a bare `except:`** (it also swallows `KeyboardInterrupt` and hides bugs); catch what you can handle.
+- **EAFP** ("easier to ask forgiveness than permission"): try and handle the error, instead of checking first (LBYP).
+? What is the purpose of else in try/except? → It holds code that should run only when the `try` succeeded, keeping the `try` block small.
+? What does raise ... from ... do? → It sets the new exception's cause, so the traceback shows the original error that led to it.
+! Catch narrowly, chain, and always clean up.
 
-### Runtime & Concurrency
-
-## GIL, Threads, Processes, asyncio
-> The **GIL** lets one thread run Python bytecode at a time. So **threads** help I/O-bound work, **multiprocessing** helps CPU-bound work, **asyncio** handles many I/O tasks in one thread.
+## Context Managers
+> A **context manager** guarantees setup and cleanup around a block with `with`, even if an exception occurs (files, locks, DB connections).
 ```python
-import asyncio
-async def fetch(i): await asyncio.sleep(1); return i
-async def main(): print(await asyncio.gather(*(fetch(i) for i in range(3))))   # ~1s total
-asyncio.run(main())
+with open("data.txt") as f:      # the file is always closed
+    data = f.read()
+
+from contextlib import contextmanager
+@contextmanager
+def timer():
+    start = time.perf_counter()
+    try:
+        yield                     # the body of the with block runs here
+    finally:
+        print(time.perf_counter() - start)
 ```
-- Free-threaded builds (3.13+) are optional and experimental.
-! I/O-bound: threads or async. CPU-bound: processes.
+- A class implements `__enter__` and `__exit__`; `@contextmanager` turns a generator into one.
+? Why use with open(...)? → It closes the file automatically, even on errors, so you never leak file handles.
+! Open, use, always close.
 
-## Memory & Copying
-- Reference counting plus a cycle collector. `copy.copy` is shallow; `copy.deepcopy` copies nested objects.
-- Small ints and interned strings may be shared, so use `==` for values, `is` only for `None`.
-! `is None`, never `== None`.
+### Concurrency and the Runtime
 
-## Virtual Environments & Packaging
-```bash
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements.txt     pip freeze > requirements.txt
-pytest -q      python -m pytest tests/
-```
-! One venv per project keeps dependencies separate.
+## The GIL
+> The **Global Interpreter Lock** lets only **one thread run Python bytecode at a time** in CPython. It exists because CPython's memory management (reference counting) is not thread-safe, and the lock keeps it simple and fast for single-threaded code.
+- Effect: **CPU-bound threads do not run in parallel**. **I/O-bound threads do**, because the GIL is released while waiting on the network or disk.
+- The GIL does **not** make your code thread-safe: `counter += 1` is several bytecodes, so you still need locks for shared state.
+- Escape routes: **multiprocessing** (separate interpreters), native extensions (NumPy releases the GIL), and the optional **free-threaded build** (Python 3.13+, not the default).
+? What is the GIL and why does it exist? → A lock allowing one thread to execute Python bytecode at a time, which protects CPython's reference counting and keeps the interpreter simple.
+? Does the GIL make Python code thread-safe? → No. Operations like `x += 1` are not atomic, so shared data still needs locks or queues.
+? Threads or processes for CPU-bound work? → Processes. Threads cannot use more than one core for pure Python code.
+! One lock, one thread of bytecode at a time.
 
-### Files, Typing & Data
+## Threads vs Processes vs asyncio
+| | Threading | Multiprocessing | asyncio |
+|---|---|---|---|
+| Parallel CPU work | No (GIL) | Yes | No |
+| I/O-bound work | Good | Overkill | Best at scale |
+| Memory | Shared | Separate (copy or IPC) | Shared, single thread |
+| Switching | OS preempts | OS | Cooperative at `await` |
+| Pitfall | Race conditions, locks | Pickling, startup cost | One blocking call stalls everything |
+- **CPU-bound**: processes (`ProcessPoolExecutor`) or native code. **Many I/O calls** (HTTP, DB): asyncio, or a thread pool for simple blocking libraries.
+? Threading vs multiprocessing vs asyncio? → Threads for modest blocking I/O, processes for CPU-heavy parallel work, asyncio for large numbers of concurrent I/O tasks in one thread.
+! CPU: processes. Waiting: asyncio or threads.
 
-## Files, pathlib, JSON & CSV
+## asyncio in Practice
+> **asyncio** runs many tasks on **one thread** with an **event loop**. A coroutine (`async def`) runs until it hits `await`, then hands control back so another task can run.
 ```python
-from pathlib import Path; import json, csv
-p = Path("data") / "users.json";  p.parent.mkdir(exist_ok=True)
-text = p.read_text(encoding="utf-8");   data = json.loads(text);   p.write_text(json.dumps(data, indent=2))
-with open("a.csv", newline="") as f:
-    for row in csv.DictReader(f): print(row["name"])
-```
-- Always use `with`, specify `encoding`, and iterate lines instead of `read()` for big files. `pickle` is unsafe for untrusted data.
-! `pathlib` beats string paths.
+import asyncio, httpx
 
-## Type Hints, Protocol, TypedDict
+async def fetch(client, url):
+    r = await client.get(url)           # yields control while waiting for the network
+    return r.status_code
+
+async def main(urls):
+    async with httpx.AsyncClient() as client:
+        return await asyncio.gather(*(fetch(client, u) for u in urls))     # run concurrently
+
+asyncio.run(main(urls))
+data = await asyncio.to_thread(blocking_function, arg)       # run blocking code off the loop
+```
+- **Never call blocking code** (`requests.get`, `time.sleep`, heavy CPU) in a coroutine: it freezes the whole event loop. Use async libraries or `asyncio.to_thread`.
+- `asyncio.gather` runs tasks concurrently; `asyncio.TaskGroup` (3.11+) adds structured cancellation; add timeouts and limit concurrency with a `Semaphore`.
+? How does asyncio work? → A single-threaded event loop switches between coroutines whenever one awaits an operation that is not ready.
+? What happens if you call blocking code in a coroutine? → The event loop cannot run anything else until it returns, so all other tasks stall.
+! Concurrency without threads: cooperative, at every await.
+
+## Memory Management and Garbage Collection
+> CPython frees memory mainly by **reference counting**: when an object's count hits zero it is freed at once. A **cyclic garbage collector** handles reference cycles that counting cannot.
+- `sys.getrefcount(x)`, `gc.collect()`. **`weakref`** references an object without keeping it alive (caches, observers).
+- `__slots__` stores attributes in a fixed layout, **saving memory** for millions of small objects.
+- Memory leaks in Python are usually **lingering references**: global caches, closures, unclosed resources, listeners.
+? How does Python manage memory? → Reference counting for immediate cleanup plus a cyclic garbage collector for cycles, on top of a private memory allocator.
+! Count references; collect the cycles.
+
+## Performance and Profiling
+- **Measure first**: `cProfile` (where time goes), `timeit` (micro-benchmarks), `tracemalloc` and `memory_profiler` (memory).
+- Wins in order: a better **algorithm or data structure** (set or dict instead of list scans), **generators** and lazy loading, **caching** (`lru_cache`), **vectorising with NumPy/pandas**, then concurrency, then native code (Cython, Rust, numba).
+- Avoid: string `+=` in loops, repeated attribute lookups in hot loops, `in list` on big lists.
+? Your Python service is slow. What do you do? → Profile to find the hot spot, fix the algorithm or data structure first, cache or batch repeated work, move CPU work out of the event loop or to processes, and only then consider native extensions.
+! Profile, don't guess.
+
+### Modules, Typing and Tooling
+
+## Modules, Packages and Environments
+- A **module** is a `.py` file; a **package** is a folder of modules (with `__init__.py`, or a namespace package). `import` runs the module once and caches it in `sys.modules`.
+- `if __name__ == "__main__":` runs code only when the file is executed directly, not when it is imported.
+- **Virtual environments** (`python -m venv`, `uv`, `poetry`) isolate each project's dependencies and Python version. Pin versions in `requirements.txt`, `pyproject.toml` and a lock file.
+- Watch for **circular imports**: move the import inside the function or restructure.
+? Why use a virtual environment? → Projects need different package versions. A venv isolates them so installs do not conflict or pollute the system Python.
+! One project, one environment, pinned.
+
+## Type Hints
+> **Type hints** document and check types **before** running (with `mypy` or `pyright`). They are **not enforced at run time** by Python itself.
 ```python
-from typing import Protocol, TypedDict, Optional, Callable
-def total(xs: list[int], tax: float | None = None) -> float: ...
-class Greeter(Protocol):                       # structural typing: anything with greet() fits
-    def greet(self) -> str: ...
-class User(TypedDict): id: int; name: str
+from typing import Optional, Protocol, TypedDict, Callable
+def greet(name: str, times: int = 1) -> str: ...
+def find(id: int) -> User | None: ...         # same as Optional[User]
+users: dict[str, list[int]] = {}
+class Movie(TypedDict):
+    name: str
+    year: int
+class Speaker(Protocol):                 # structural typing: anything with speak() fits
+    def speak(self) -> str: ...
 ```
-- Hints aren't enforced at runtime; check with **mypy/pyright**. ABCs (`abc.ABC`, `@abstractmethod`) enforce interfaces nominally.
-! Protocol = duck typing with a checker.
+- Benefits: editor help, earlier bug detection, self-documenting APIs. Libraries like **Pydantic** and **FastAPI** *do* use hints at run time for validation.
+? Are type hints enforced at runtime? → No. Python ignores them when running; tools like mypy check them, and frameworks like Pydantic read them to validate data.
+! Hints are promises checked by tools, not by Python.
 
-## Pydantic v2
+## Pydantic v2 and Validation
 ```python
 from pydantic import BaseModel, Field, field_validator
+
 class User(BaseModel):
-    name: str = Field(min_length=2)
-    age: int = Field(ge=0)
-    @field_validator("name")
+    name: str = Field(min_length=1)
+    age: int = Field(ge=0, le=120)
+    email: str
+    @field_validator("email")
     @classmethod
-    def clean(cls, v): return v.strip().title()
-u = User.model_validate({"name": " asha ", "age": "30"})    # coerces "30" -> 30
-u.model_dump()      # dict      u.model_dump_json()
-```
-- Validation errors raise `ValidationError`. `BaseSettings` (pydantic-settings) reads environment variables. FastAPI uses these models for request/response.
-! Parse, don't hand-validate.
+    def must_have_at(cls, v):
+        if "@" not in v: raise ValueError("invalid email")
+        return v
 
-## Pattern Matching, Unpacking, EAFP
+u = User.model_validate({"name": "Ann", "age": "30", "email": "a@b.c"})    # "30" is coerced to 30
+u.model_dump(), u.model_dump_json()
+```
+- Pydantic **parses, converts and validates** input and gives clear errors. Used for API schemas, configuration (`pydantic-settings`) and **LLM structured outputs**.
+! Dataclass = container. Pydantic = container plus bouncer.
+
+## Files, pathlib, JSON and CSV
 ```python
-match cmd:
-    case ["go", direction]: move(direction)
-    case {"type": "click", "x": x, "y": y}: click(x, y)
-    case _: unknown()
-first, *rest = [1, 2, 3];   a, b = b, a;   {**d1, **d2}
+from pathlib import Path
+import json, csv
+p = Path("data") / "users.json"                    # path joining that works on every OS
+data = json.loads(p.read_text(encoding="utf-8"))   # json.dumps(obj, indent=2) to write
+with open("big.csv", newline="") as f:
+    for row in csv.DictReader(f): ...              # row by row: constant memory
 ```
-- **EAFP** ("ask forgiveness"): try/except, the Pythonic default. **LBYL:** check first.
-! `match` is structural, not just a switch.
+- Use `pathlib` over string paths and always set the **encoding**. For huge files iterate lazily; for tabular analytics use **pandas**.
+! pathlib for paths, iterate for size.
 
-### Concurrency, Internals & Tooling
-
-## threading vs multiprocessing vs asyncio
+## Modern Syntax Worth Knowing
 ```python
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
-with ThreadPoolExecutor(8) as ex: results = list(ex.map(download, urls))      # I/O-bound
-with ProcessPoolExecutor() as ex: results = list(ex.map(crunch, chunks))      # CPU-bound
+first, *rest = [1, 2, 3, 4]                      # unpacking
+a, b = b, a                                      # swap
+if (n := len(items)) > 10: print(n)              # walrus: assign inside an expression
+match command:                                   # structural pattern matching (3.10+)
+    case {"type": "move", "x": x, "y": y}: ...
+    case [first, *_]: ...
+    case _: ...
 ```
-- **asyncio:** one thread, cooperative; **never block the event loop** (`time.sleep`, `requests`); use `await asyncio.sleep`, `httpx`, `asyncio.to_thread`. Add timeouts (`asyncio.timeout`) and a `Semaphore` to limit concurrency.
-- Shared data in threads needs a `Lock`; processes use queues or shared memory.
-! Pick the tool by the bottleneck: I/O or CPU.
+- **EAFP** over checking first; f-strings for formatting; `enumerate`, `zip`, `dict.get`, `any`/`all` for clean code.
+! Reach for the idiom, not the C-style loop.
 
-## Iterables vs Iterators, ABCs
-- **Iterable:** has `__iter__`. **Iterator:** has `__next__` and remembers position; exhausted after one pass. Generators are iterators.
-- `__enter__/__exit__` and `contextlib.contextmanager` build context managers.
-! A list is iterable, not an iterator.
+## Testing, Logging and Code Quality
+- **pytest**: plain `assert`, **fixtures** for setup, `@pytest.mark.parametrize` for many cases, `monkeypatch` and `unittest.mock` to replace dependencies.
+- **logging**, not `print`: `logging.getLogger(__name__)`, levels (DEBUG to CRITICAL), structured fields; configure once at start-up.
+- **Quality**: `ruff` (lint and format), `black`, `mypy`, pre-commit hooks, and CI running tests with coverage.
+? Why logging instead of print? → Levels, formats, destinations, timestamps and per-module control, and you can turn verbosity up or down without editing code.
+! Test the behaviour, log the story.
 
-## Metaclasses, Descriptors & Attribute Hooks
-- **Metaclass:** the class of a class (`type`); customises class creation (ORMs, registries). **Descriptor:** an object with `__get__/__set__` (how `property`, methods and `@classmethod` work). **`__getattr__`** runs on missing attributes, `__getattribute__` on every access, `__slots__` removes per-instance dicts.
-! Descriptors power `@property`.
+### Python in AI and Data Work
 
-## Garbage Collection, weakref & Profiling
-- Reference counting frees most objects instantly; the **cyclic GC** (`gc` module) handles cycles. `weakref` refers without keeping alive (caches). Profile with `cProfile`, `timeit`, `tracemalloc`.
-! Leaks in Python are usually lingering references (globals, caches).
+## NumPy and pandas Essentials
+- **NumPy**: fixed-type arrays with **vectorised** operations (no Python loop), broadcasting, and fast linear algebra. `a * 2`, `a @ b`, `np.dot`, `a.mean(axis=0)`.
+- **pandas**: `DataFrame` for tables. `df.groupby("k").agg(...)`, `df.merge(other, on="id")`, `df.loc[mask, "col"]`, `df.isna().sum()`, `df.apply` (slow) vs vectorised column ops (fast).
+- Memory tips: `dtype` choices, `category` for repeated strings, read in **chunks** for big CSVs.
+? Why is NumPy faster than a Python loop? → It stores data in contiguous typed arrays and runs the loop in optimised C, avoiding per-object overhead.
+! Vectorise: let C do the looping.
 
-## Packaging, Logging & Code Quality
-```bash
-uv venv && uv pip install -r requirements.txt     # or: poetry add requests / pip install -e .
-ruff check . && ruff format .      mypy .      pytest -q --cov
-```
+## Python Patterns for LLM Apps
+- **Async batching**: `asyncio.gather` with a `Semaphore` to respect rate limits; **retries with exponential backoff and jitter** (`tenacity`).
+- **Streaming**: iterate response chunks and yield them (generators) to a web response.
+- **Config and secrets**: environment variables, `pydantic-settings`, never hard-code keys.
+- **Typed structured output**: Pydantic models as the response schema, validate before using the data.
+- **Tracing and tests**: log prompts, token counts, latency; use fixtures that mock the model.
+! Async for I/O, Pydantic for contracts, retries for the real world.
+
+### Coding Answers You Should Be Able to Write
+
+## Common Coding Snippets
 ```python
-import logging; log = logging.getLogger(__name__)
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-log.info("user %s", uid);   log.exception("failed")        # exception() adds the traceback
-try: ...
-except KeyError as e: raise ConfigError("bad key") from e     # exception chaining
+from collections import Counter, OrderedDict
+def is_palindrome(s):
+    s = "".join(c.lower() for c in s if c.isalnum())
+    return s == s[::-1]
+def is_anagram(a, b): return Counter(a) == Counter(b)
+def two_sum(nums, target):
+    seen = {}
+    for i, n in enumerate(nums):
+        if target - n in seen: return seen[target - n], i
+        seen[n] = i
+def flatten(xs):
+    for x in xs:
+        if isinstance(x, list): yield from flatten(x)
+        else: yield x
+def first_unique(s):
+    c = Counter(s)
+    return next((ch for ch in s if c[ch] == 1), None)
+class LRU:                                          # O(1) get and put
+    def __init__(self, cap): self.cap, self.d = cap, OrderedDict()
+    def get(self, k):
+        if k not in self.d: return -1
+        self.d.move_to_end(k); return self.d[k]
+    def put(self, k, v):
+        self.d[k] = v; self.d.move_to_end(k)
+        if len(self.d) > self.cap: self.d.popitem(last=False)
 ```
-- `pyproject.toml` holds metadata and tool config. Use `logging`, not `print`. Circular imports: move the import inside the function or restructure.
-! Log with lazy `%s` args and chain exceptions with `from`.
-
-### Must-Know Questions
-
-## Python Questions
-? List vs tuple? → Lists are mutable and for homogeneous, changing collections; tuples are immutable, hashable (usable as dict keys) and slightly lighter.
-? What is the GIL? → A lock allowing one thread to execute Python bytecode at a time in CPython; threads don't speed up CPU-bound code, processes do.
-? `is` vs `==`? → `==` compares values; `is` compares object identity.
-? What are decorators and generators? → A decorator wraps a function to extend its behaviour; a generator is a function using `yield` that produces values lazily.
-? Why is a mutable default argument dangerous? → It is evaluated once at definition time and shared across calls; use `None` and create inside.
-? Shallow vs deep copy? → Shallow copies the container but shares nested objects; deep copies everything recursively.
-? What is `__init__` vs `__new__`? → `__new__` creates the instance; `__init__` initialises it.
+! Say the idea first (hash map, two pointers), then write it.

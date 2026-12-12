@@ -226,6 +226,132 @@ Django   batteries included: ORM, admin, auth     full web apps
 ```
 ! FastAPI for APIs, Django for full-stack sites, Flask for tiny services.
 
+### Going Deeper
+
+## What Happens to a Request
+> A request enters **Uvicorn** (ASGI server) → **middleware** → **routing** → **dependencies** are resolved → parameters are **parsed and validated** (Pydantic) → your **endpoint** runs → the return value is **validated and serialised** (`response_model`) → response goes back through the middleware.
+- Invalid input never reaches your function: FastAPI returns **422** with a list of field errors.
+- Sync (`def`) endpoints and dependencies run in a **thread pool**; `async def` ones run on the event loop.
+? How does FastAPI decide whether a parameter is path, query or body? → By where it appears: names in the path template are path params, Pydantic models are the JSON body, other simple types are query params. `Query()`, `Path()` and `Body()` make it explicit.
+! Parse, validate, run, filter, serialise.
+
+## Validation in Depth
+```python
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+class Booking(BaseModel):
+    start: date
+    end: date
+    guests: int = Field(ge=1, le=10)           # constraints become validation and OpenAPI docs
+    code: str = Field(pattern=r"^[A-Z]{3}\d{3}$")
+
+    @field_validator("code")
+    @classmethod
+    def upper(cls, v): return v.upper()
+
+    @model_validator(mode="after")
+    def dates_ok(self):                         # checks across fields
+        if self.end <= self.start: raise ValueError("end must be after start")
+        return self
+```
+- **`field_validator`** checks or transforms one field; **`model_validator`** checks relationships between fields.
+- Wrong types return **422 Unprocessable Entity**: `{"detail": [{"loc": ["body","guests"], "msg": "...", "type": "..."}]}`. Customise with an exception handler for `RequestValidationError`.
+- Make a query parameter optional with a default: `q: str | None = None`.
+? field_validator vs model_validator? → Field-level for one value; model-level for rules that involve several fields together.
+! Constrain at the edge so your code can trust its inputs.
+
+## Dependencies in Depth
+- A dependency can have **sub-dependencies**; FastAPI **caches** each result **once per request**, so `get_db` used in three places gives one session.
+- **`yield` dependencies** run setup before the endpoint and cleanup after (close the session, release a lock), even when an error occurs.
+- Apply them everywhere with `APIRouter(dependencies=[Depends(auth)])` or `FastAPI(dependencies=[...])`. **Class dependencies** work too (`Depends(Pagination)`).
+- Great for: DB session, current user, settings, pagination, rate limits, feature flags, and the model client.
+? What is a dependency with yield used for? → Resources that need cleanup: open a DB session or transaction before the endpoint, then commit or close it afterwards.
+? Are dependencies called multiple times per request? → No, the same dependency is cached per request by default (`use_cache=False` to disable).
+! Depends is how you share anything between endpoints cleanly.
+
+## Database Access (Async SQLAlchemy)
+```python
+engine = create_async_engine(DATABASE_URL, pool_size=10)
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+async def get_db():
+    async with SessionLocal() as session:
+        yield session
+
+@app.get("/orders/{id}")
+async def get_order(id: int, db: Annotated[AsyncSession, Depends(get_db)]):
+    stmt = select(Order).options(selectinload(Order.items)).where(Order.id == id)
+    order = (await db.execute(stmt)).scalar_one_or_none()
+    if not order: raise HTTPException(404, "Order not found")
+    return order
+```
+- **One session per request** via a dependency. Use an **async driver** (`asyncpg`, `aiosqlite`) with `AsyncSession`; a sync driver in async code blocks the loop.
+- **Lazy loading fails in async** with `MissingGreenlet`: load relationships explicitly with `selectinload` (separate query, good for collections) or `joinedload` (one join, good for single objects).
+- Use **Alembic** for migrations and keep ORM models separate from Pydantic schemas.
+? Why does accessing a relationship fail with MissingGreenlet in async code? → Lazy loading would run a hidden synchronous query outside the async context. Eager-load with `selectinload` or `joinedload` instead.
+! Async session, eager loading, explicit queries.
+
+## JWT Login End to End
+```python
+oauth2 = OAuth2PasswordBearer(tokenUrl="token")
+
+@app.post("/token")
+async def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DB):
+    user = await get_user(db, form.username)
+    if not user or not verify_password(form.password, user.hashed_password):
+        raise HTTPException(401, "Incorrect credentials", headers={"WWW-Authenticate": "Bearer"})
+    token = jwt.encode({"sub": user.username, "exp": datetime.now(UTC) + timedelta(minutes=15)}, SECRET, algorithm="HS256")
+    return {"access_token": token, "token_type": "bearer"}
+
+async def current_user(token: Annotated[str, Depends(oauth2)], db: DB) -> User:
+    try: payload = jwt.decode(token, SECRET, algorithms=["HS256"])
+    except jwt.PyJWTError: raise HTTPException(401, "Invalid token")
+    return await get_user(db, payload["sub"])
+```
+- `OAuth2PasswordBearer` only **extracts** the bearer token and adds the "Authorize" button to the docs; **you** verify it.
+- Hash passwords with **argon2 or bcrypt**; keep access tokens **short-lived** and use a refresh token; keep the secret in env config; always pin `algorithms=[...]` when decoding.
+- **Scopes/roles**: `Security(current_user, scopes=["orders:write"])` or a `require_role("admin")` dependency.
+? How do you implement JWT authentication in FastAPI? → A login endpoint that checks the hashed password and signs a short-lived JWT, plus a `current_user` dependency that decodes and verifies it and raises 401 on failure.
+! Auth is a dependency that raises 401.
+
+## WebSockets, Uploads and Forms
+```python
+@app.websocket("/ws")
+async def chat(ws: WebSocket):
+    await ws.accept()
+    try:
+        while True:
+            msg = await ws.receive_text()
+            await ws.send_text(f"echo: {msg}")
+    except WebSocketDisconnect: ...
+
+@app.post("/upload")
+async def upload(file: UploadFile):            # spooled to disk, not fully in memory
+    content = await file.read()
+    return {"name": file.filename, "size": len(content)}
+```
+- **WebSockets** for two-way, long-lived chat; **SSE** (`StreamingResponse`) for one-way token streams. Forms need `python-multipart`.
+- Validate **file type and size**, and never trust the filename.
+! Sockets for conversation, SSE for a stream, UploadFile for files.
+
+## Serving ML and LLM Models
+- **Load once** in `lifespan` (never per request). Keep the model client on `app.state` or in a dependency.
+- **CPU- or GPU-heavy inference** blocks the event loop: run it in `run_in_threadpool`, a **process pool**, a **queue worker** (Celery, Ray Serve), or a dedicated **model server** (vLLM, Triton) that FastAPI calls over HTTP.
+- **Batch requests** to use GPUs efficiently, set **timeouts**, **rate limit per user**, and expose `/health` and `/ready` for orchestrators.
+- For LLM calls: async client, retries with backoff, streaming to the browser, and token and cost logging.
+? How would you serve an ML model with FastAPI? → Load it once at start-up, keep endpoints thin with Pydantic schemas, push heavy inference to a thread or process pool or a model server, batch where possible, and add health checks, timeouts and monitoring.
+! The API is a thin shell; the heavy lifting lives off the event loop.
+
+## Production Concerns
+- **Run**: `uvicorn main:app --workers N` or Gunicorn with Uvicorn workers behind Nginx or a load balancer; use `--proxy-headers` so the real client IP and scheme are seen.
+- **Config**: `pydantic-settings` reading environment variables; secrets from a vault, not in code.
+- **API design**: pagination (`limit`/`cursor`), versioned routers (`/v1`), idempotency keys for POSTs that charge or create, consistent error bodies.
+- **Resilience**: rate limiting (SlowAPI or a gateway), timeouts everywhere, structured logging with a request ID, metrics (Prometheus), tracing (OpenTelemetry).
+- **Docs**: use tags, summaries, `response_model` and examples; disable `/docs` in production if the API is private.
+? How do you deploy FastAPI in production? → Container image, Uvicorn or Gunicorn with several workers behind a reverse proxy or load balancer with proxy headers, config from environment variables, health checks and observability.
+? What do Uvicorn workers do? → Each worker is a separate process with its own event loop, so you use multiple CPU cores; async handles I/O concurrency inside each one.
+! One process per core, async inside, proxy in front.
+
 ### Must-Know Questions
 
 ## FastAPI Questions
@@ -237,3 +363,9 @@ Django   batteries included: ORM, admin, auth     full web apps
 ? What is the lifespan event used for? → Startup and shutdown logic: loading models, creating connection pools and HTTP clients once, and closing them cleanly.
 ? BackgroundTasks vs Celery? → BackgroundTasks runs small jobs in the same process after the response; Celery or another queue is for long, heavy or retryable jobs that must survive restarts.
 ? How do you test a FastAPI app? → With `TestClient` (or `httpx.AsyncClient`) against the app, and `dependency_overrides` to replace the database, auth or external clients with fakes.
+? What does response_model do? → It validates and filters the returned data to a schema, so extra or secret fields (like a password hash) never leave the API and the docs show the real response shape.
+? How do you prevent a password field from appearing in responses? → Use a separate output model without it as `response_model`, never return the database model directly.
+? How do you handle custom exceptions globally? → Register `@app.exception_handler(MyError)` that returns a JSONResponse with the right status and a consistent body.
+? What happens if you call requests.get inside an async endpoint? → The blocking call freezes the event loop, so every other request waits. Use `httpx.AsyncClient` or a plain `def` endpoint.
+? What is middleware in FastAPI? → Code that wraps every request and response (timing, logging, CORS, request IDs), running before and after the endpoint.
+? How do you enable CORS? → Add `CORSMiddleware` with the specific allowed origins, methods and headers. Never combine wildcard origins with credentials.
