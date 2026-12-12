@@ -1,78 +1,183 @@
-# 01 | LLM Evals Cheat Sheet | Evaluating LLM apps on one page: the eval loop, datasets, graders, LLM-as-judge, RAG and agent evals, statistics, CI, techniques and benchmarks. | Evals on one page
+# 01 | LLM Evals Cheat Sheet | How to know an LLM feature is good: the eval loop, datasets, graders and LLM-as-judge, RAG and agent evals, statistics, CI gates, production monitoring, benchmarks and how to talk about an eval you built. | LLM evals
 
 ### Basics
 
-## The Eval Loop
-```text
-define "good" (checkable criteria) → dataset (50–200 real + edge cases, tagged)
-→ run system (prompt/model/RAG/agent) → grade (code > judge > human) → error analysis
-→ change ONE thing → re-run → compare to baseline → ship behind a CI gate → monitor online
-```
-! Evals are to LLM apps what tests are to code, but graded on pass rates, not 100%.
+## What Is an Eval?
+> An **eval** is a repeatable test that scores your LLM system's outputs on a fixed set of cases, so you can **measure** quality instead of guessing, and see whether a change made things better or worse.
+- Same idea as **unit tests**, but outputs are fuzzy and vary run to run, so you grade with **pass rates and scores**, not a single green tick. 100% is rare.
+- Why they exist: prompts and models change constantly, "it looked fine in three examples" does not scale, and regressions are silent without them.
+- Three parts: a **dataset** of cases, the **system under test** (prompt, model, RAG, agent), and **graders** that score each output.
+? How are evals different from unit tests? → Unit tests are deterministic with exact expected output. Evals handle variable, open-ended output, use graders (code, judge, human), and report statistics against a baseline.
+! Evals are the tests of the LLM world.
 
-## Datasets
-- Sources: production logs (best), tickets, experts, past bugs, synthetic (filtered).
-- Cover happy paths, edge cases, adversarial cases and unanswerable ones. **Tag slices** (language, category, difficulty).
-- Version it. Never put eval items in prompts or training data.
+## The Eval Loop
+> Build the eval **before** you tune the prompt, then iterate against it.
+```text
+define "good" (checkable criteria) → dataset (50 to 200 real + edge cases, tagged)
+→ run the system → grade (code > judge > human) → read the failures (error analysis)
+→ change ONE thing → re-run → compare to the baseline → ship behind a CI gate → monitor online
+```
+- **Read the failures** by hand: patterns in the failures tell you what to fix (retrieval? prompt? model?).
+- Change one thing at a time so you know what caused the move.
+? Walk me through building an eval for a new LLM feature. → Define success criteria, collect 50 to 200 representative cases with expected results, pick graders (code first), run a baseline, analyse failures, iterate, then add it to CI and monitor in production.
+! Measure, change one thing, measure again.
+
+## What to Measure
+- **Quality** (task success, correctness, faithfulness), **safety** (harmful output, leaks, injection), **format** (valid JSON, schema), **latency**, **cost** per task, and **user experience** (tone, helpfulness).
+- Report metrics **per slice** (language, category, difficulty), because an average hides a broken segment.
+- **Offline** evals run on a fixed dataset before release. **Online** evals watch real traffic after release. You need both.
+? Offline vs online evaluation? → Offline is controlled and repeatable but only as good as your dataset. Online reflects real users and drift but is noisier and slower. Use offline to gate releases and online to catch what you missed.
+! Pre-flight checks and flight monitoring.
+
+## Building the Dataset
+> A **golden dataset** is a versioned set of test cases: input, expected result or criteria, and tags. Quality and coverage matter more than size.
+- **Sources**: production logs (best), support tickets, expert-written cases, past bugs, and **filtered synthetic** cases when you have no traffic yet.
+- **Cover**: happy paths, edge cases, adversarial cases, and **unanswerable** questions. **Tag slices** so you can break results down.
+- **Size**: start with **50 to 200**; add every new production failure as a case (the **data flywheel**).
+- **Hygiene**: version it, de-duplicate, never put eval items into prompts or training data (**leakage**), and label carefully.
+? How do you build an eval set when you have no production data yet? → Write cases with domain experts, generate synthetic ones with an LLM and manually filter them, cover edge and adversarial cases, and replace with real traffic as it arrives.
+! Real failures make the best test cases.
 
 ### Graders
 
-## Grader Types
-```text
-code        exact match, regex, JSON Schema, tool-call args, run code/SQL, final state
-reference   F1, BLEU/ROUGE (weak), embedding similarity, judge-with-reference
-judge       rubric (pointwise) or A vs B (pairwise), reasoning before verdict
-human       experts + rubric, blind, measure agreement (kappa) → calibrate judges
-```
+## Types of Graders
+| Grader | How it scores | Use for |
+|---|---|---|
+| Code | Exact match, regex, JSON Schema, run the code or SQL, check final state | Anything checkable: the default choice |
+| Reference-based | Compare with a gold answer (F1, embedding similarity, judge with reference) | Short factual answers |
+| LLM judge | A model scores against a rubric (pointwise or A vs B) | Style, helpfulness, faithfulness |
+| Human | Experts with a rubric, blind | Ground truth and judge calibration |
+? What kinds of graders are there? → Code graders, reference-based metrics, LLM judges and human review, in that order of preference and cost.
+! Cheapest reliable grader that measures the thing.
+
+## Prefer Code Graders
+- **Deterministic, free, fast, and debuggable.** Reach for them first: valid JSON, schema match, the right tool called with the right arguments, SQL returns the expected rows, the code passes unit tests, the answer contains the key facts or excludes forbidden text.
+- For classification use **precision, recall, F1** per class and a confusion matrix, not only accuracy.
+- Text overlap metrics (**BLEU, ROUGE**) are weak for open-ended generation. Embedding similarity (**BERTScore**) is better but still coarse.
+? When would you use a code grader instead of an LLM judge? → Whenever correctness can be checked by rules or by running something. Use a judge only for qualities you cannot code.
+! If a rule can grade it, do not ask a model.
 
 ## LLM-as-Judge
-- One criterion per judge, a binary or small-scale rubric, examples of pass and fail, reasoning first, structured output.
-- Biases: **position, verbosity, self-preference**, leniency. Swap A/B order and use a different model family.
-- **Calibrate**: 50–100 human labels → agreement / precision / recall of the judge.
+> An **LLM judge** scores an output against a **rubric** you write. It scales to subjective criteria, but it is a model with its own errors, so it needs design and calibration.
+- **Design**: one criterion per judge, a **binary or small-scale rubric** with examples of pass and fail, ask for **reasoning first** then the verdict, and use **structured output**.
+- **Prefer pass/fail over a 1 to 10 score**: scales are inconsistent and hard to calibrate.
+- **Biases**: **position** (prefers the first answer), **verbosity** (longer looks better), **self-preference** (likes its own family's style), leniency. Swap A/B order, use a different model family, and give a reference answer.
+- **Calibrate**: label 50 to 100 cases by hand and measure the judge's **agreement, precision and recall** against the humans.
+? How do you know your LLM judge is reliable? → Compare its verdicts to human labels on a sample, check agreement (for example Cohen's kappa), inspect disagreements, fix the rubric, and re-check when you change the judge model.
+! A judge is another model. Test it like one.
 
-### By System
+## Human Evaluation
+- Experts follow a **rubric**, ideally **blind** to which system produced each output, and **pairwise** (A vs B) is more reliable than absolute scores.
+- Measure **inter-annotator agreement** (Cohen's or Fleiss' kappa). Low agreement means the rubric is unclear, not that the humans are wrong.
+- Use humans to **calibrate judges** and to review samples from production, not to grade every run.
+! Humans set the truth. Judges and code scale it.
 
-## RAG Evals
+### Evaluating Systems
+
+## RAG Evals: Two Halves
+> Evaluate **retrieval** and **generation** separately, otherwise you cannot tell which half broke.
 - **Retrieval**: Hit@k, Recall@k, Precision@k, MRR, nDCG, context precision and recall.
-- **Generation**: faithfulness / groundedness, answer relevance, correctness, citation accuracy, refusal on unanswerable questions.
-- Tools: Ragas, TruLens (RAG triad), DeepEval.
+- **Generation**: **faithfulness** (grounded in the context), answer relevance, correctness vs a reference, **citation accuracy**, and correct **refusal on unanswerable** questions.
+- Tools: **Ragas**, **TruLens** (the RAG triad), DeepEval.
+```text
+bad answer → was the right chunk retrieved?
+   no  → retrieval problem: chunking, embeddings, hybrid search, re-rank
+   yes → did the answer stick to it?
+        no  → generation problem: prompt, model, context order, faithfulness
+```
+? Your RAG bot gives wrong answers. How do you use evals to find out why? → Check retrieval metrics first (was the right chunk in the top k?). If yes, check faithfulness. The failing half tells you what to change.
+! Wrong chunk or wrong use of the right chunk.
 
-## Agent Evals
-- **Outcome** (task success on the final state) + **trajectory** (tools, arguments, steps, loops) + efficiency (tokens, $, latency).
-- **pass@k** = at least one of k trials succeeds. **pass^k** = all k succeed (reliability).
+## Agent Evals: Outcome and Trajectory
+- **Outcome**: did it reach the right **final state** (record created, tests pass, correct answer)? Check the state, not the transcript.
+- **Trajectory**: right tools, right arguments, sensible steps, no loops, no unsafe calls. Plus efficiency: tokens, cost, latency.
+- **pass@k**: at least one of k attempts succeeds (capability). **pass^k**: all k succeed (**reliability**, what production needs).
+- **Conversational agents**: use **simulated users** and grade resolution, policy compliance and tone.
+? What is the difference between pass@k and pass^k? → pass@k asks "can it ever do it in k tries?". pass^k asks "does it do it every time in k tries?" and drops quickly as k grows.
+! A 90% agent run 5 times in a row succeeds only about 59% of the time.
 
-## Safety Evals
-- Red-teaming: jailbreaks, prompt injection (direct and indirect), PII leaks, harmful content, bias.
-- Track both the attack success rate **and** over-refusal on benign prompts.
+## Safety and Red-Teaming
+- **Red-team**: jailbreaks, **direct and indirect prompt injection**, PII and secret leaks, harmful content, bias, tool misuse.
+- Track the **attack success rate** and **over-refusal** on benign prompts. A model that refuses everything is "safe" and useless.
+- Keep a regression set of past attacks and re-run it on every change.
+! Test what a hostile user would do, not only a polite one.
 
-### Rigor
+### Rigor and Production
 
-## Statistics
-- Outputs vary: run **several trials** per case. Report the mean ± **95% CI** (≈ 1.96·√(p(1−p)/n)).
-- With n = 100 at p = 0.8 the CI is ±8 points, so small differences are noise. **Paired comparisons** on the same cases.
-- Temperature 0 for deterministic tasks, and still check variance.
+## Non-Determinism and Confidence Intervals
+> Outputs vary between runs, so one score is a **sample**, not the truth. Run **several trials** and report a **confidence interval**.
+```text
+95% CI half-width ≈ 1.96 × √( p(1 − p) / n )
+n = 100 cases, p = 0.80  →  ±0.078  ≈  ±8 percentage points
+```
+- With 100 cases a 3-point difference is **noise**. You need more cases, repeated trials, or a **paired** comparison on the same cases.
+- Use temperature 0 for deterministic tasks, and still measure variance.
+? Version B scores 84% and version A 81% on 100 cases. Is B better? → Not provably. Each score has about ±8 points of uncertainty. Run paired comparisons on the same cases, add cases, or repeat trials before deciding.
+! Small differences on small sets are noise.
 
-## CI & Production
-- Fast suite on every PR touching prompts, models, retrieval or tools. Fail on a regression beyond noise vs the **baseline**.
-- Online: sampled judging, thumbs, implicit signals (retries, edits), A/B tests, drift alerts.
-- **Data flywheel**: production failures → new eval cases.
+## Comparing Two Versions
+- Run both on the **same cases**; compare **per case** (paired): which flipped to pass, which flipped to fail. Look at regressions even when the average rises.
+- Use a paired test (McNemar) or a **bootstrap** confidence interval on the difference.
+- Decide on **quality, cost and latency** together, and on critical slices, not just the mean.
+? How do you choose between two models or prompts? → Same dataset, paired comparison, quality with confidence intervals, plus cost and latency, and no regressions on the important slices.
+! Compare cases, not just averages.
 
-### Techniques & Benchmarks
+## Evals in CI
+- A **fast suite** runs on every pull request that touches prompts, models, retrieval or tools; a larger suite runs nightly.
+- **Gate**: fail if the score drops below a threshold or regresses against the saved **baseline** by more than noise. Accept a new baseline deliberately.
+- Keep it affordable: small models, caching, parallel calls, tagged subsets (`--tag injection`).
+- The repo's `examples/eval-harness` is a runnable small version: `python run_evals.py triage --mock`.
+? How would you set up evals in CI for a prompt change? → A tagged dataset in the repo, a runner that scores and diffs against the baseline, a threshold plus regression check that fails the build, and the report posted on the pull request.
+! A prompt change is a code change: it needs a test.
 
-## Evaluation Techniques
-- Reference-based · reference-free · execution-based · pairwise / Elo · human · adversarial · online.
-- Classic metrics: accuracy, precision, recall, F1 (classifiers), perplexity (LM fit), pass@k (code), BLEU / ROUGE (overlap).
+## Online Evaluation and Monitoring
+- **Sample live traffic** and score it with a judge; collect **thumbs**, and **implicit signals** (retries, edits, abandonment, escalations).
+- **A/B test** changes, watch **drift** (new topics, new model versions), and alert on quality, cost and latency.
+- **Trace** every request: prompt version, retrieved IDs, tool calls, tokens. Send failures back into the dataset.
+? How do you monitor an LLM feature in production? → Traces and cost and latency dashboards, sampled judge scoring, user feedback and implicit signals, drift alerts, and a loop that turns failures into new test cases.
+! Production is the best source of the next test case.
+
+### Tools and Benchmarks
+
+## Tooling Landscape
+| Tool | Good for |
+|---|---|
+| promptfoo | Config-driven prompt and model comparisons, CI |
+| OpenAI Evals API | Hosted evals on OpenAI models |
+| Ragas, TruLens, DeepEval | RAG and LLM metrics, RAG triad |
+| LangSmith, Langfuse, Phoenix, Braintrust | Tracing, datasets, evals, experiments |
+| Your own harness | A small runner, tagged JSONL data, graders and a baseline file, often enough |
+! The tool matters less than having the dataset and the habit.
 
 ## Benchmarks to Know
-```text
-knowledge   MMLU(-Pro), GPQA Diamond, HLE          maths   GSM8K, MATH, AIME
-code        HumanEval, LiveCodeBench, SWE-bench Verified
-agents      τ-bench, BFCL, GAIA, WebArena, OSWorld
-instruct    IFEval, MT-Bench, Arena-Hard, AlpacaEval
-truth/safe  TruthfulQA, SimpleQA, HarmBench          context  RULER, NIAH
-embeddings  MTEB, BEIR                               people   LMArena (Elo)
-```
-- Watch for **contamination** and **saturation**. Benchmarks shortlist models, and your evals decide.
+| Benchmark | Tests |
+|---|---|
+| MMLU, MMLU-Pro | Broad knowledge, multiple choice (MMLU is saturated) |
+| GPQA | Graduate-level science questions |
+| MATH, AIME | Competition maths |
+| HumanEval, LiveCodeBench | Writing code that passes tests |
+| SWE-bench Verified | Fixing real GitHub issues (agentic coding) |
+| IFEval | Following precise instructions |
+| MT-Bench, Arena-Hard | Chat quality judged by an LLM |
+| LMArena (Chatbot Arena) | Human pairwise votes turned into Elo-style ratings |
+| BFCL, tau-bench | Function calling and tool-using agents |
+- Public benchmarks tell you about **general ability**, not **your** task. Your own eval set decides.
+? How does LMArena rank models? → Users compare two anonymous answers and vote; the votes are fit to a rating model (Elo or Bradley-Terry), giving a leaderboard of human preference.
+! Benchmarks shortlist models. Your evals choose.
 
-## Tools
-- promptfoo, DeepEval, Ragas, OpenAI Evals API, LangSmith, Braintrust, Langfuse, Inspect, Arize Phoenix.
+## Contamination and Reading Model Cards
+- **Contamination**: benchmark questions leaked into training data, inflating scores. **Saturation**: top models all score near the ceiling, so the benchmark no longer separates them.
+- Defences: **private or held-out** test sets, **dynamic** benchmarks (LiveBench, LiveCodeBench), and your own data.
+- Read model cards critically: which benchmark settings, few-shot or not, who ran it, and is it cherry-picked?
+? What is benchmark contamination? → When test items appear in the training data, so a high score reflects memorisation rather than ability.
+! A leaked exam proves nothing.
+
+### Interview
+
+## How to Talk About an Eval You Built
+> Use the story shape: **problem → dataset → graders → findings → change → result**.
+- "We had a ticket-triage prompt with no way to tell if edits helped. I built a **tagged dataset of 200 real tickets**, a **code grader** for the schema and category, and an **LLM judge** for tone, **calibrated on 60 human labels**."
+- "Error analysis showed most failures were **multi-issue tickets**. I changed the prompt and added few-shot cases; F1 on that slice rose from 0.62 to 0.81 with **no regressions** and a **tighter confidence interval**."
+- "I wired it into **CI with a baseline** so a prompt change that drops quality fails the build."
+? How would you choose a model for a new product? → Shortlist by benchmarks and cost, then run candidates on your own eval set for quality, latency and cost, test failure slices and safety, and keep a fallback.
+! Say the numbers, the slices and what you changed.

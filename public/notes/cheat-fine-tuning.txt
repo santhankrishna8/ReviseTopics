@@ -1,0 +1,159 @@
+# 01 | Fine-Tuning Cheat Sheet | When to fine-tune and when not to, LoRA and QLoRA, preference tuning, training data, evaluation, cost and the answer interviewers want to hear. | Fine-tuning
+
+### Decide First
+
+## Prompting vs RAG vs Fine-Tuning
+> Ask one question first: is the model missing **knowledge** or missing **behaviour**? Missing knowledge (your documents, fresh facts) → **RAG**. Missing behaviour (style, format, a consistent skill) → **prompting first, then fine-tuning**.
+| Problem | Fix | Why |
+|---|---|---|
+| Doesn't know our data or recent facts | RAG | Knowledge stays updatable, citable, access-controlled |
+| Wrong format, tone, or inconsistent output | Better prompt, few-shot, structured output | Cheapest, instant to change |
+| Still inconsistent after good prompts, at high volume | Fine-tune | Bakes behaviour in, shorter prompts, cheaper calls |
+| Needs actions or live data | Tools or agents | Models cannot look things up by themselves |
+| Narrow task, must be small and fast | Fine-tune a small model (distil) | Lower latency and cost per call |
+? How do you decide between prompting, RAG and fine-tuning? → Diagnose first. Knowledge gap → RAG. Behaviour gap → prompt, then fine-tune. They combine: fine-tune the style, RAG the facts.
+! Knowledge = RAG. Behaviour = fine-tune.
+
+## The Order of Attempts
+> Climb the ladder one rung at a time and stop at the first rung that meets your eval target. Each rung costs more and is slower to change.
+```text
+1 Better prompt + examples + a stronger model       hours
+2 Structured output, tools, retries, validation     days
+3 RAG for missing knowledge                          days to weeks
+4 Fine-tune (LoRA / DPO) for behaviour               data + tens to thousands of dollars
+5 Continued pre-training / training from scratch     rare: new language or domain, huge cost
+```
+- Write the **eval set before** you pick a rung. Without it you cannot tell if any rung helped.
+? What is your order of attempts for improving an LLM feature? → Prompt and eval set, then structure and tools, then RAG, then fine-tune, and only rarely pre-train.
+! Cheapest, most reversible first.
+
+## Why Fine-Tuning Is a Poor Way to Add Knowledge
+- Training nudges weights; facts are stored **diffusely**, so the model recalls them unreliably and still **hallucinates** around them.
+- You cannot cite a source, cannot **delete** a fact (privacy, GDPR), and cannot apply **per-user permissions**.
+- Knowledge goes stale: every update needs another training run. RAG only needs a re-index.
+- It can cause **catastrophic forgetting** of general skills.
+? A stakeholder says "let's fine-tune GPT on our wiki". How do you respond? → Explain it will teach style more than facts. Propose RAG for the wiki, measure with an eval set, and fine-tune later only if behaviour is still off.
+! Fine-tuning changes how it talks, not what it reliably knows.
+
+## Good Reasons to Fine-Tune
+- A **consistent format or tone** that prompts cannot hold across thousands of cases.
+- **Shorter prompts** at huge volume: bake the instructions and few-shot examples into the weights.
+- A **small model matching a large one** on a narrow task (lower latency and cost), via distillation.
+- A **specialised skill or domain language** (tool-use patterns, structured extraction, a code style).
+- **Privacy or on-device** use where you must run an open model yourself.
+! Volume, consistency, size, specialisation.
+
+### Methods
+
+## Full Fine-Tuning vs PEFT
+> **Full fine-tuning** updates **every weight**. **PEFT** (parameter-efficient fine-tuning) freezes the base model and trains a **tiny set of extra parameters**, such as LoRA adapters.
+| | Full fine-tuning | PEFT (LoRA) |
+|---|---|---|
+| Trainable params | 100% | About 0.1 to 1% |
+| GPU memory | Weights + gradients + optimiser states, roughly 16 bytes per parameter | Frozen weights + tiny trainable part |
+| Output | A full new model copy | A small adapter file (MBs) |
+| Risk | Forgetting, overfitting | Lower |
+| Use when | Big budget, deep change | Default choice |
+- Full fine-tuning a 7B model needs on the order of **100 GB+** of GPU memory; LoRA can fit on one consumer or single data-centre GPU.
+? Why not always fine-tune everything? → Memory and cost explode, you store a full copy per task, and you risk overwriting general abilities.
+! Freeze the giant, train a small add-on.
+
+## LoRA: Low-Rank Adaptation
+> **LoRA** freezes the weight matrix **W** and learns a small update **ΔW = B·A**, where A and B are **low-rank** matrices (rank r, often 8 to 64). Only A and B are trained, and the result is **W + ΔW**.
+```text
+W (d × k) frozen        A: r × k     B: d × r      ΔW = B · A       output = W·x + (α / r)·B·A·x
+parameters trained: r × (d + k)  instead of  d × k
+```
+- Typically applied to the **attention projection matrices** (q, v, often all linear layers). Hyper-parameters: **rank r**, **alpha** (scaling), **dropout**, target modules.
+- After training you can **merge** the adapter into W for zero extra inference latency, or keep adapters separate and **swap them per customer or task** on one base model (multi-adapter serving).
+- Typical learning rate is about 1e-4 to 2e-4 (much higher than full fine-tuning at ~1e-5), 1 to 3 epochs.
+? Why does a low-rank update work? → Fine-tuning changes are low-dimensional: a small number of directions capture the adaptation, so a thin B·A is enough.
+! Don't edit the book, clip a small sticky note on each page.
+
+## QLoRA
+> **QLoRA** = LoRA on top of a **4-bit quantised** frozen base model. The base is stored in NF4 (4-bit NormalFloat) to save memory; the LoRA adapters train in higher precision. It lets you fine-tune large models on a **single GPU**.
+- Tricks: **NF4** data type, **double quantisation** (quantise the quantisation constants), **paged optimisers** for memory spikes.
+- A 7B to 13B model fits on one 24 GB card; larger models on one 48 to 80 GB card.
+- Slightly slower than plain LoRA and a small quality gap, but access to bigger models is worth it.
+? LoRA vs QLoRA? → Same adapters; QLoRA also quantises the frozen base to 4 bits so far less memory is needed.
+! LoRA saves trainable parameters. QLoRA also shrinks the base.
+
+## Preference Tuning: DPO, ORPO, KTO
+> **SFT** copies good answers. When "good" is a matter of preference (helpful vs verbose, safe vs risky), tune on **pairs**: a **chosen** and a **rejected** answer for the same prompt.
+- **DPO**: a simple loss that raises the likelihood of chosen over rejected relative to a reference model. No reward model, no RL loop. Usually run **after SFT**.
+- **ORPO** folds SFT and preference into one step (no reference model). **KTO** learns from thumbs-up or thumbs-down labels without pairs.
+- **Reinforcement fine-tuning** uses a programmatic **grader** as the reward for tasks with checkable answers.
+- Collect pairs from production feedback, human review, or an LLM judge, and spot-check the labels.
+? When is SFT not enough? → When you need to rank or avoid certain answers (style, safety, tone), not just imitate one correct answer.
+! SFT shows the answer. DPO shows which of two is better.
+
+### Data and Training
+
+## Training Data Format
+> Fine-tuning data is a file of **example conversations**, one per line (JSONL): the system and user messages as input and the **ideal assistant reply** as the target.
+```json
+{"messages": [
+  {"role": "system", "content": "Extract the invoice fields as JSON."},
+  {"role": "user", "content": "Invoice #42 from Acme, total $99.50 due 2026-01-31"},
+  {"role": "assistant", "content": "{\"number\":\"42\",\"vendor\":\"Acme\",\"total\":99.5,\"due\":\"2026-01-31\"}"}
+]}
+```
+- The loss is usually computed on the **assistant tokens only**, not the prompt.
+- Use the **same chat template and system prompt** at training and at inference, or the model behaves differently in production.
+! Train on exactly what you will send in production.
+
+## How Much Data and What Quality
+- **Quality beats quantity.** A few hundred clean, consistent examples often beat thousands of noisy ones. Start with **50 to 100**, then grow to **500 to a few thousand** if needed.
+- **Rules**: examples must be **correct, consistent** (same style every time), **diverse** (cover real inputs and edge cases), and **deduplicated**.
+- Include **hard cases and refusals** you want, plus a share of "normal" tasks to avoid forgetting.
+- Remove **PII and secrets**, and keep the evaluation set **separate**, so you do not test on what you trained on.
+? How much data do you need? → Start small (tens to low hundreds of high-quality examples), measure, and add where the eval set shows failures.
+! Ten great examples beat a thousand sloppy ones.
+
+## Synthetic Data and Distillation
+> Use a strong model to **generate or label** training examples, then **fine-tune a small model** on them. Cheap way to build a dataset or to compress a big model's skill into a small one.
+- Pipeline: seed prompts → teacher generates answers → **filter** (rule checks, LLM judge, human sample) → train the student → evaluate against the teacher.
+- Risks: copying the teacher's mistakes and biases, low diversity, and **licence terms** that may restrict training on outputs of a hosted model.
+? Why distil? → Same task quality at a fraction of the latency and cost, or the ability to run on your own hardware.
+! Let the expert write the textbook, train the student on it.
+
+## Running a Fine-Tune
+- **Hosted APIs**: upload JSONL → create a job → wait → call the new model name. Easy, no GPUs, but you depend on the provider.
+- **Open models**: Hugging Face **TRL** (`SFTTrainer`, `DPOTrainer`), **PEFT**, `bitsandbytes` for 4-bit, Axolotl or Unsloth to speed it up.
+- Key settings: learning rate, epochs (1 to 3), batch size, LoRA rank and target modules, max sequence length.
+- **Read the loss curves**: train and validation both fall = fine. Train keeps falling while validation rises = **overfitting** (stop earlier, more data, lower rank). Both flat and high = underfitting or bad data.
+! Watch validation loss, not just training loss.
+
+## Evaluating a Fine-Tuned Model
+> Prove it beats the alternative you already have. Compare against a **strong prompted baseline** on a **held-out set**, then check for regressions.
+- Metrics that match the task: exact match or schema validity for extraction, a rubric with an **LLM judge** for style, task success for tools.
+- **Regression checks**: general ability, safety refusals and previous tricky cases (catastrophic forgetting).
+- Compare **cost and latency** too. If a good prompt on a cheaper model matches it, do not fine-tune.
+? How do you evaluate a fine-tuned model? → Held-out set, against the best prompted baseline, plus regression and safety checks and a cost and latency comparison.
+! The baseline you must beat is a well-prompted model, not the untuned one.
+
+## Serving, Cost and Maintenance
+- **Serve**: merge the LoRA into the base for one model, or load **adapters on demand** (multi-LoRA) so one GPU serves many customers.
+- **Cost = data preparation + training runs (many) + evaluation + hosting + maintenance.** Training is often the smallest part; **data and evaluation** are the bulk.
+- **Maintenance**: when the base model updates or your task changes, you retrain and re-evaluate. Prompts are far easier to change.
+- **Continued pre-training** (more raw text of a new domain or language) and **training from scratch** are rare, expensive and only for special cases.
+? Is fine-tuning worth it? → Only if the eval gain, lower per-call cost or latency outweighs data work, retraining on every base-model update, and lost flexibility.
+! The meter keeps running after the training job ends.
+
+### Say It Well
+
+## What Interviewers Want to Hear
+- "I would **diagnose first**: is it knowledge or behaviour? I would build an eval set and try a stronger prompt, structured output and RAG before training anything."
+- "If behaviour is still off at scale, I would use **LoRA/QLoRA** on a small open model, with **a few hundred clean examples**, and compare against the best prompted baseline."
+- "For preferences I would add **DPO**. I would check regressions and cost, and plan for retraining when the base model changes."
+- Show maturity: you treat fine-tuning as **a last resort that needs data, an eval set and a maintenance plan**.
+! Diagnose, evaluate, climb the ladder, justify the cost.
+
+## Rapid-Fire Answers
+? What is LoRA? → Freeze the model and train small low-rank matrices B·A added to the weights.
+? What is QLoRA? → LoRA over a 4-bit quantised base model, so large models fine-tune on one GPU.
+? Full fine-tuning vs PEFT? → All weights vs a tiny adapter; PEFT is cheaper, safer and the default.
+? SFT vs DPO? → SFT imitates answers; DPO learns from chosen-versus-rejected pairs.
+? Does fine-tuning add knowledge? → Weakly and unreliably; use RAG for knowledge.
+? What is catastrophic forgetting? → The model loses general abilities after narrow training; mitigate with PEFT, mixed data and regression tests.
+? How do you avoid overfitting? → More diverse data, fewer epochs or earlier stopping, lower rank, a held-out validation set.

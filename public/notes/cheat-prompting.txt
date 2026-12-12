@@ -1,0 +1,260 @@
+# 01 | Prompting & LLM APIs Cheat Sheet | Writing prompts that work, reasoning techniques, structured output, tool calling, streaming, rate limits, cost, prompt injection and context engineering, with the answer to say out loud. | Prompting and APIs
+
+### Messages and Prompt Basics
+
+## Messages and Roles
+> A chat model receives a list of **messages**, each with a **role**. **System** (or **developer**) sets rules and persona, **user** is the person's input, **assistant** is the model's earlier replies, and **tool** carries the result of a function call. The API is **stateless**: you resend the whole history on every call.
+```python
+messages = [
+  {"role": "system",    "content": "You are a support agent. Answer only from the policy."},
+  {"role": "user",      "content": "Can I return a laptop after 20 days?"},
+]
+resp = client.chat.completions.create(model="gpt-4o-mini", messages=messages)
+```
+- Instructions that must always hold go in the **system** message; the user message holds the task and data. Reasoning models take a **developer** message in its place.
+- History grows every turn, so you pay for it again each call. Trim, summarise or retrieve to keep it small.
+? Does the model remember my previous API call? → No. Each request is independent; the "memory" is the history you send back.
+? Is the system prompt secret and unbreakable? → No. It has priority by training, but a user can try to override or extract it, so never put secrets in it.
+! The model only knows what is in the messages you send now.
+
+## Anatomy of a Good Prompt
+> A good prompt is **specific about the task, the context, the constraints and the output format**, and shows an example when the format is tricky. Vague in, vague out.
+- **Role and goal** → **instructions and constraints** → **context** in delimiters → **examples** → **output format** → "if unsure, say so".
+- Use **delimiters** (XML tags like `<document>`, triple quotes) so the model can tell instructions from data. Say what to **do**, not only what to avoid.
+- Put long documents first and the question last. Keep **static text first** so it can be cached.
+- Treat a prompt like code: version it, test it on a fixed set of cases, change one thing at a time.
+? How do you know a prompt change is an improvement? → Run it against a fixed eval set before and after, and compare the score, not a few hand-picked examples.
+! Task, context, constraints, format, example.
+
+## Zero-Shot vs Few-Shot
+> **Zero-shot** gives only the instruction. **Few-shot** adds a few worked **examples** inside the prompt (**in-context learning**), so the model copies the pattern without any weight update.
+```text
+Classify the sentiment as positive, negative or neutral.
+"Great battery life" → positive
+"Arrived broken" → negative
+"It is a phone" → neutral
+"Fast delivery, poor packaging" →
+```
+- Use few-shot for **format, tone and edge cases** that are hard to describe. Start zero-shot, add examples only when output is inconsistent.
+- Choose **diverse, representative** examples, in the exact output format, with balanced labels. Too many examples cost tokens and can anchor the model.
+- Pitfalls: the last example biases the answer (**recency**), a majority label biases it, and examples that are too similar teach a narrow pattern.
+? Few-shot vs fine-tuning? → Few-shot is instant and free to change but costs tokens every call. Fine-tuning bakes the behaviour in and shortens prompts, but needs data and training.
+! Show, don't just tell.
+
+## Chain-of-Thought (CoT)
+> **Chain-of-thought** asks the model to write out its **reasoning steps before the answer**. Intermediate tokens act as working memory, which improves accuracy on maths, logic and multi-step tasks.
+- **Zero-shot CoT**: add "Let's think step by step". **Few-shot CoT**: examples that include the reasoning.
+- It costs more tokens and latency, and the written reasoning is **not always a faithful explanation** of what the model did.
+- **Reasoning models** already do this internally. Do not add "think step by step"; set a reasoning-effort level instead.
+? Why does CoT help? → Each generated token can condition on earlier steps, so a hard problem becomes a series of easy ones. A single forward pass has limited depth.
+! Let it show its working.
+
+## Self-Consistency, ToT and Decomposition
+> **Self-consistency** samples several CoT answers at a higher temperature and takes the **majority vote**. **Tree of Thoughts** explores and scores several branches. **Least-to-most / decomposition** splits a hard task into sub-questions solved in order.
+- Self-consistency boosts accuracy on tasks with one correct answer, at N times the cost.
+- **Step-back prompting**: first ask a general principle question, then answer the specific one.
+- **Reflection**: have the model critique and revise its own draft, ideally with a rubric.
+? When is self-consistency not worth it? → Open-ended text (nothing to vote on), tight latency budgets, or tasks the base model already gets right.
+! Vote, branch, or break the problem down.
+
+## Prompt Chaining
+> **Prompt chaining** splits one big task into a **pipeline of smaller prompts**, where each step's output feeds the next, with code checks between steps.
+- Example: extract facts → validate with code → draft the answer → check against the facts → format.
+- Why: each step is simpler and testable, you can use a **cheaper model** for easy steps, and failures are easy to locate. Cost: more calls and latency.
+- Prefer one prompt for simple tasks; chain when a single prompt becomes long, inconsistent or hard to debug.
+? Chain or one big prompt? → Chain when steps need different models, validation or branching; keep one prompt when it is short and reliable.
+! Small steps you can test beat one giant prompt.
+
+## ReAct: Reason, Act, Observe
+> **ReAct** interleaves **Thought** (the model plans), **Action** (calls a tool) and **Observation** (the tool result) in a loop until it can answer. It is the pattern behind most agents.
+```text
+Thought: I need the order status.
+Action: get_order(order_id="A123")
+Observation: {"status": "shipped"}
+Thought: I can answer now.
+Answer: Your order has shipped.
+```
+- Native **function calling** is ReAct with structured, validated tool calls instead of parsing text.
+- Guards: a **max-steps limit**, a stop sequence so the model does not invent observations, validate tool arguments, and log every step.
+? Why a stop sequence in a text-based ReAct loop? → To stop the model before it fabricates the "Observation" itself; your code supplies the real one.
+! Think, act, look, repeat, with a step cap.
+
+## Which Technique When
+| Problem | Reach for |
+|---|---|
+| Consistent format, classify, extract | Few-shot + structured output |
+| Maths, logic, multi-step | CoT or a reasoning model (+ self-consistency) |
+| Hard task, many parts | Decomposition or prompt chaining |
+| Needs fresh or private facts | RAG |
+| Needs actions or live data | Function calling or a ReAct loop |
+| Wrong tone, style or format at scale | Fine-tune (after prompting fails) |
+! Start with the simplest technique that passes your eval set.
+
+### Structured Output and Tools
+
+## JSON Mode vs Structured Outputs
+> **JSON mode** only guarantees the reply is **valid JSON**. **Structured Outputs** (JSON Schema with `strict: true`) guarantees the reply **matches your schema**: the right keys and types.
+```python
+class Ticket(BaseModel):
+    category: Literal["billing", "bug", "other"]
+    priority: int
+    summary: str
+
+resp = client.beta.chat.completions.parse(
+    model="gpt-4o-mini", messages=msgs, response_format=Ticket)
+ticket = resp.choices[0].message.parsed      # a validated Ticket object
+```
+- Ranking: **Structured Outputs > JSON mode > "please reply in JSON"**. In strict mode every field is required and extra keys are disallowed; model optional fields as nullable.
+- Still **validate** and handle refusals or truncated output (`finish_reason == "length"`). Use enums for fixed categories.
+- Other providers: tool/function schemas, or libraries like Pydantic with retry-on-invalid.
+? How does the API guarantee the schema? → Constrained decoding: at each step it masks any token that would break the schema, so invalid output cannot be produced.
+! Ask for a schema, not for politeness.
+
+## Function (Tool) Calling
+> **Function calling** lets the model **request** that your code run a function. You describe tools with JSON Schema; the model returns the **name and arguments**; **your code executes it** and sends the result back; the model writes the final answer.
+```text
+user question → model returns tool_calls → your code runs the function
+   → append the tool result message → model answers (or calls more tools)
+```
+- The **model never executes anything**. It only proposes calls, so you validate arguments, check permissions and handle errors.
+- Write clear **tool names and descriptions**: they are the prompt that decides when the tool is used. Return errors as text the model can read and recover from.
+- **Parallel tool calls**: the model may request several independent calls at once; run them concurrently. Set `parallel_tool_calls=false` when order or side effects matter.
+- **`tool_choice`**: `auto` (model decides), `none`, `required` (must call some tool), or force one named function.
+? Does the model run the function? → No. It returns a request; your application runs it and returns the result.
+? What if a tool fails? → Send the error back as the tool result so the model can retry or explain; cap retries and total steps.
+! The model asks, your code acts.
+
+## Streaming
+> **Streaming** sends tokens as they are generated over **Server-Sent Events (SSE)**, so the user sees text immediately. It improves **perceived latency** (time to first token), not total time.
+- Set `stream=True` and iterate the chunks. Ask for usage with `stream_options={"include_usage": True}` since token counts arrive in the last chunk.
+- Tool-call arguments also stream in fragments; **assemble them, then parse** the JSON at the end.
+- In a web app, proxy the stream to the browser (SSE or fetch streaming) and handle disconnects and cancellation, which stops the generation (and the bill).
+? Why stream? → The wait feels shorter, long answers stay readable as they arrive, and you can cancel early.
+! First token fast, the rest as it comes.
+
+## Request Parameters That Matter
+- **`max_completion_tokens`** (older `max_tokens`) caps output and cost. Reasoning models count hidden reasoning tokens in it.
+- **`finish_reason`**: `stop` (done), `length` (cut off: raise the limit or ask for shorter), `tool_calls`, `content_filter`.
+- **`stop`** sequences end generation early. **`seed`** gives best-effort repeatability. **Frequency/presence penalties** reduce repetition.
+- **`temperature` / `top_p`**: low for extraction and code, higher for creative text. Change one, not both.
+? What does `finish_reason: "length"` mean? → The reply hit the token cap and may be truncated. Raise the limit, shorten the request, or continue the generation.
+! Always check why it stopped.
+
+### Production: Reliability and Cost
+
+## Rate Limits, Retries and Backoff
+> Providers limit **requests per minute (RPM)** and **tokens per minute (TPM)**. When you exceed them you get **HTTP 429**. Retry transient errors with **exponential backoff plus jitter**; do not retry client errors.
+- **Retry**: 429, 5xx, timeouts. **Do not retry**: 400, 401, 403, 404 (fix the request).
+- Backoff: wait 1s, 2s, 4s, 8s... and honour `Retry-After`. **Jitter** (randomise the wait) stops all clients retrying in the same instant (a thundering herd).
+- Also: set timeouts, queue and throttle bursts, use the **Batch API** for offline work (about half price), and **fall back** to another model or provider.
+? Why add jitter? → Without it, every client that failed together retries together and fails again; random spread smooths the load.
+! Back off exponentially, randomise, give up on 4xx.
+
+## Controlling Cost and Latency
+- **Fewer tokens**: shorter prompts, trimmed history, retrieve instead of pasting, cap output.
+- **Smaller model** for easy tasks, bigger or reasoning model only where it pays. A **router** or cascade picks per request.
+- **Prompt caching** for a repeated prefix; **response caching** for repeated questions; **batching** for offline jobs.
+- **Latency**: stream, parallelise independent calls, shorten output, use a faster model, avoid long chains in the hot path.
+! Cost = input tokens + output tokens (more expensive) × calls. Cut each factor.
+
+## Prompt Caching: Design for It
+> **Prompt caching** reuses work for an identical **prefix** of the prompt, billed at a discount and returned faster. It only works when the start of the prompt is **exactly the same** between calls.
+- Order: **system prompt, tools, examples, long reference text** (stable) → **retrieved chunks, history, user question** (changes).
+- Do not put timestamps, user names or random IDs at the top. Some providers cache automatically above a minimum length; others need explicit cache markers.
+- Great for agents, RAG with a fixed corpus, and long few-shot prompts.
+? Why did my cache hit rate drop to zero? → Something near the start of the prompt changed (a date, a reordered tool list, whitespace), which invalidates everything after it.
+! Same beginning, cheaper bill.
+
+## Choosing a Model
+| Need | Pick |
+|---|---|
+| High volume, simple tasks (classify, extract) | Small, fast model |
+| General chat and writing | Mid-size model |
+| Hard reasoning, maths, planning | Reasoning model (accept the latency) |
+| Private data, strict residency | Self-hosted open model |
+- Decide with **your eval set**: quality, latency and cost per task, not a leaderboard. Re-test when a new model ships.
+? How do you pick between two models? → Run both on your eval set; choose the cheapest that meets the quality bar, and keep a stronger fallback.
+! Smallest model that passes the eval.
+
+### Safety and Trust
+
+## Reducing Hallucinations in an App
+- **Ground** answers in retrieved documents (RAG) and tell the model to answer **only from the context**.
+- Require **citations** and verify they exist. Add an explicit "**not found / I don't know**" path.
+- Lower temperature; use structured output and validate against databases or tools; run a second-pass fact check for high-risk answers.
+- **Measure** faithfulness on a labelled set; sample production answers for review.
+? Can you eliminate hallucinations? → No. Reduce them, detect them, and design the product so mistakes are caught or low impact.
+! Ground it, cite it, let it say "I don't know".
+
+## Prompt Injection
+> **Prompt injection** is when untrusted text contains instructions the model obeys, overriding yours. **Direct**: the user types "ignore previous instructions". **Indirect**: the instructions hide inside a web page, email, PDF or retrieved document the model reads.
+- Indirect injection is the dangerous one for agents: an email can tell the assistant to forward your data.
+- **Defence in depth** (nothing fully solves it): treat external content as **data**, mark it with delimiters and tell the model not to follow instructions inside it.
+- **Least-privilege tools**, scoped credentials, no secrets in prompts.
+- **Human confirmation** before sending, paying or deleting.
+- Validate and filter outputs; use a "reader" model that has no tools; log and monitor.
+? Why is it hard to fix? → Instructions and data are both just tokens in the same context, so the model cannot reliably tell them apart.
+! Never let untrusted text control a tool with real power.
+
+## Jailbreaks and Guardrails
+- A **jailbreak** tricks the model into breaking its safety rules (role-play, encoding tricks, multi-turn pressure).
+- **Guardrails**: input filters, output filters and moderation, a policy check by a second model, structured outputs, rate limits per user.
+- **PII**: mask or avoid sending personal data, set retention rules, and log carefully.
+- Red-team before launch and keep a regression set of attacks.
+! Assume users will try to break it.
+
+### Context Engineering
+
+## Context Engineering
+> **Context engineering** is deciding **what goes into the model's context window** on each call: instructions, tools, retrieved knowledge, memory, history and examples, within a token budget. It goes beyond wording a prompt.
+- The goal is the **smallest set of high-signal tokens** that lets the model do the job. More context is not better context.
+- Levers: **retrieve just in time** instead of preloading, **compact** old history, keep **structured notes** outside the window, use **sub-agents** with their own clean context, and put a **budget** on each slot.
+? A long-running agent gets worse over time. Why, and what do you do? → The context fills with stale, noisy history that distracts the model. Summarise or compact, move facts to external memory, and restart sub-tasks with a fresh context.
+! Curate the window like it is expensive, because it is.
+
+## Context Failure Modes
+| Failure | What happens | Fix |
+|---|---|---|
+| Poisoning | A wrong fact enters context and keeps being reused | Validate before storing, prune |
+| Distraction | Too much history drowns the task | Compact, retrieve only what is needed |
+| Confusion | Irrelevant tools or docs mislead the model | Fewer, better tools and chunks |
+| Clash | Contradictory instructions or facts | Single source of truth, dated sources |
+| Lost in the middle | Facts in the middle are ignored | Key facts first or last |
+
+## Conversation Memory Patterns
+- **Sliding window**: last N turns. Simple, forgets early facts.
+- **Summary memory**: a running summary plus recent turns. Cheap, can lose detail.
+- **Retrieval memory**: store facts or past turns in a vector store, fetch relevant ones per question.
+- **Structured memory**: a profile or notes (preferences, decisions) the app reads and writes explicitly.
+! Combine them: recent turns + summary + retrieved facts.
+
+## Prompts as Versioned Code
+- Store prompts in files or a registry with **version, owner and a changelog**; never edit a live prompt by hand.
+- Every change is tested against the **eval set** and rolled out gradually; keep the previous version to roll back.
+- **Automatic prompt optimisation** (DSPy and similar) tunes prompts against a metric, but it still needs a good dataset and metric.
+? How do you ship a prompt change safely? → Version it, run offline evals, canary a small share of traffic, watch quality metrics, and roll back if they drop.
+! A prompt is a deployable artifact.
+
+### Worked Answers
+
+## Design a Support-Ticket Classifier
+> **Say it:** a small, cheap model with a **strict schema**, a few-shot prompt, validation, and a human fallback, measured on a labelled set.
+- **Prompt**: role, category definitions with examples, **few-shot** for edge cases, instruction to use `unknown` when unsure.
+- **Output**: Structured Outputs with an **enum** for category and a numeric confidence; low confidence routes to a human.
+- **Reliability**: retries with backoff, timeouts, a fallback model, idempotent processing; cache identical tickets.
+- **Evaluate**: 200+ labelled tickets, per-class precision and recall, confusion matrix; track drift on live samples.
+! Schema, few-shot, confidence threshold, human in the loop, eval set.
+
+## Chatbot That Answers From Company Docs
+> **Say it:** **RAG** with citations and a refusal path, plus security and evaluation.
+- Ingest documents → chunk → embed → store with **access-control metadata**. At question time **retrieve** (hybrid search, re-rank), put the best chunks in the prompt.
+- Prompt: "Answer only from the context. Cite sources. If the answer is not there, say you don't know."
+- Guard: filter by the user's permissions **in the query**, treat documents as untrusted data, mask PII, log for audit.
+- Evaluate **retrieval** (is the right chunk found?) separately from **generation** (is the answer faithful?).
+! Retrieve, ground, cite, refuse when unsure, measure both halves.
+
+## How to Answer an LLM Interview Question
+- **One sentence** that defines it in plain words. Then **how it works** in two or three points.
+- Then a **trade-off or failure mode** (cost, latency, safety), and a **concrete example** from something you built.
+- If you do not know a detail, say what you would test: "I would check it against an eval set."
+! Define, mechanism, trade-off, example.

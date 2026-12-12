@@ -1,108 +1,255 @@
-# 01 | LLMs, Prompting & Fine-Tuning Cheat Sheet | How LLMs work, the numbers to remember, prompting techniques, APIs, inference and serving, and when to fine-tune, on one page. | LLMs on one page
+# 01 | LLM Fundamentals Cheat Sheet | How a large language model works, how it is trained, and how it is served: tokens, attention, the transformer block, training stages, the KV cache, quantization and the numbers to quote. | LLM fundamentals
 
-### How LLMs Work
+### How an LLM Works
+
+## What Is an LLM?
+> A **large language model** is a neural network trained to **predict the next token** given all the tokens before it. Everything else you see (chat, code, reasoning) is that one skill, repeated one token at a time and then shaped by extra training.
+- **Large** = billions of **parameters** (learned numbers). **Language** = it works on text tokens. **Model** = a fixed set of weights; it does not learn from your chat.
+- The weights are frozen at serving time. The "memory" of a conversation is just the history you resend in the prompt.
+- It outputs a **probability distribution** over the vocabulary, then one token is **sampled** from it. That is why answers can differ between runs.
+? Does the model learn from my conversation? → No. The weights are frozen; it only sees what is in the current context window.
+? Why does it sound confident when it is wrong? → It is trained to produce likely text, not true text. Nothing in the loss checks facts.
+! A very well-read autocomplete: great at plausible, not guaranteed correct.
+
+## Tokens and Tokenization
+> A **token** is a chunk of text (a word, part of a word, or punctuation) that the model reads as one unit. Text becomes a list of integer **token IDs** before the model sees it. You pay, and hit limits, in tokens, not words.
+- Rule of thumb for English: **1 token ≈ 4 characters ≈ ¾ of a word**. Code, numbers and non-English text use more tokens per word.
+- **BPE (byte-pair encoding)** builds the vocabulary: start from bytes, repeatedly merge the most frequent adjacent pair, until you have 32k to 200k tokens.
+- Count tokens before you call the API (`tiktoken` for OpenAI models) to estimate cost and avoid overflowing the context window.
+? Why are LLMs bad at counting the letters in "strawberry"? → They never see letters, only token chunks, so character-level tasks are indirect for them.
+? Why does the same sentence cost more in Hindi or Tamil? → The vocabulary was built mostly on English text, so other scripts split into more, smaller tokens.
+! Models read tokens, not letters. Cost, limits and quirks all follow from that.
 
 ## The Generation Loop
-> Tokens → embeddings (+ RoPE positions) → N × [RMSNorm → causal self-attention → + residual → RMSNorm → SwiGLU FFN → + residual] → LM head → logits → softmax → sample → append → repeat.
-- **Prefill** (whole prompt, parallel, compute-bound) sets **TTFT**. **Decode** (one token per step, memory-bound) sets **tokens/s**.
-! An LLM is a next-token predictor. Everything else is training and scaffolding.
-
-## Attention
+> The model turns the prompt into vectors, runs them through N transformer layers, and ends with a score (**logit**) for every token in the vocabulary. A **softmax** turns scores into probabilities, one token is **sampled**, appended to the input, and the loop repeats until a stop token or the length limit.
 ```text
-Attention(Q, K, V) = softmax(Q·Kᵀ / √d_k) · V        causal mask: no peeking at future tokens
-Multi-head: h heads of d_model/h, concat, × W_O       cost O(n²) in sequence length
-MHA → GQA (groups share K/V) → MQA (one K/V)          smaller KV cache, nearly same quality
+tokens → embeddings (+ position) → N × transformer block → logits → softmax → sample → append → repeat
 ```
-- **FlashAttention**: exact attention, tiled in SRAM, O(n) memory.
+- **Logit** = raw score before softmax. **Greedy** = always take the top token. **Sampling** = draw from the distribution (temperature, top-p control how wide).
+- Output is generated **one token at a time**, so long answers take proportionally longer.
+? Why can't it generate all tokens in parallel? → Each token depends on the previous one it just produced, so decoding is sequential.
+! Predict one token, append it, feed it back in.
+
+## Self-Attention in Plain English
+> **Attention** lets every token look at every earlier token and decide which ones matter for understanding itself. In "The animal didn't cross the street because **it** was tired", attention links "it" to "animal".
+```text
+Attention(Q, K, V) = softmax(Q·Kᵀ / √d_k) · V
+Q = what I am looking for    K = what I offer    V = the information I pass on
+```
+- Each token produces a **Query**, **Key** and **Value** vector. Q·K says how relevant two tokens are; softmax turns relevance into weights; the output is the weighted mix of the V vectors.
+- **Scale by √d_k** so the dot products do not grow with dimension, which would push softmax into a flat, near-one-hot spike with tiny gradients.
+- **Causal mask**: a token may only attend to earlier tokens. That is what makes next-token training valid.
+? Why is attention expensive? → Every token compares with every other, so time and memory grow with n² in the sequence length.
+? Self vs cross attention? → Self: a sequence attends to itself (GPT). Cross: one sequence queries another (encoder to decoder, image to text).
+! Q asks, K answers "how relevant am I?", V is what gets copied.
+
+## Multi-Head Attention and Positions
+> Instead of one attention, the model runs **several heads in parallel**, each with its own Q/K/V projections, so different heads can track different relations (grammar, coreference, nearby words). Outputs are concatenated and mixed by a final matrix.
+- Attention alone has no sense of order, so **positional information** is added. Modern models use **RoPE** (rotary): it rotates Q and K by an angle that depends on position, so attention scores depend on **relative distance** and context can be stretched later (YaRN and friends).
+- Original transformers used fixed sine/cosine or learned position vectors.
+? How does the model know word order? → Positional encoding (RoPE today) is injected into Q and K, otherwise "dog bites man" and "man bites dog" would look identical.
+! Many small attentions beat one big one, and positions tell them who is where.
+
+## Inside One Transformer Block
+> A decoder block is **attention** (tokens exchange information) followed by a **feed-forward network** (each token is processed on its own), each wrapped with a **residual connection** and a **normalisation** layer. The model is that block stacked 30 to 100+ times.
+```text
+x → norm → causal self-attention → + x          (mix information across tokens)
+  → norm → feed-forward (SwiGLU)  → + x          (think about each token, store knowledge)
+```
+- **Residual** connections give gradients a shortcut so deep stacks train. **RMSNorm/LayerNorm** keep activations stable.
+- The **FFN holds about two thirds of the parameters** and is where much factual knowledge is stored. Attention moves information; the FFN transforms it.
+- Parameter estimate: about **12 × layers × d_model²** (plus embeddings).
+? Why residual connections? → Each layer learns a small correction to its input; gradients flow straight through, which makes very deep networks trainable.
+! Attention = communicate. FFN = compute. Residual = do not lose what you had.
+
+## Context Window
+> The **context window** is the maximum number of tokens the model can handle in one call: **input plus output**. Beyond it, you must truncate, summarise or retrieve.
+- Bigger windows cost more: attention is O(n²) compute and the **KV cache grows linearly** with length.
+- **Advertised ≠ effective.** Models use the start and end of a long prompt better than the middle ("lost in the middle"), and quality drops on very long inputs.
+- Fixes: put key facts first or last, retrieve only the relevant chunks, compact old history.
+? A model has a 1M-token window. Why still use RAG? → Cost and latency scale with every token sent, accuracy degrades on long inputs, and RAG gives you citations, freshness and access control.
+! The window is the model's whole working memory. Spend tokens deliberately.
 
 ## Model Families
-- **Encoder** (BERT): bidirectional. Classify, embed, re-rank.
-- **Decoder** (GPT, Llama, Claude): causal. Generate. This design won.
-- **Encoder-decoder** (T5, Whisper): seq2seq, translation.
-- **MoE**: router sends each token to the top-k experts. Total params ≫ active params, but **all must fit in memory**.
+| Family | Reads | Good at | Examples |
+|---|---|---|---|
+| Encoder-only | Whole text both ways | Classify, embed, re-rank | BERT, embedding models |
+| Decoder-only | Left to right (causal) | Generate text, chat, code | GPT, Llama, Claude |
+| Encoder-decoder | Encoder in, decoder out | Translate, summarise, speech | T5, Whisper |
+- Decoder-only won because one next-token objective scales cleanly and handles every task as "continue the text".
+? Why can't BERT be a chatbot? → It was trained to fill masked words using both sides, not to generate left to right.
+! Understand with encoders, generate with decoders.
 
-## Training Stages
-- **Pre-train**: next-token cross-entropy on trillions of tokens. FLOPs ≈ 6·N·D. Chinchilla ≈ 20 tokens per parameter.
-- **SFT**: instruction → ideal-answer pairs (format, behaviour).
-- **RLHF** (reward model + PPO + KL penalty) or **DPO** (direct loss on chosen vs rejected).
-- **RL with verifiable rewards** (GRPO) → reasoning models with long chains of thought.
-- **Distillation**: a small student learns from a big teacher.
+## Mixture of Experts (MoE)
+> An **MoE** model replaces the single FFN with many **experts**, and a small **router** picks the top-k experts for each token. So the model has huge **total** parameters but uses only a fraction per token.
+- Example: DeepSeek-V3 has 671B total parameters but about 37B active per token. Mixtral 8x7B has about 47B total and 13B active.
+- Win: knowledge of a big model at the **compute cost** of a small one. Cost: **all experts must sit in GPU memory**, and routing needs load balancing.
+? If only a few experts run, why does MoE need so much memory? → The router can choose any expert for the next token, so every expert's weights must be loaded.
+! Big brain, small per-token bill, but you still have to house the whole brain.
+
+### How It Is Trained
+
+## Pre-Training
+> **Pre-training** teaches the model language and world knowledge by predicting the next token over trillions of tokens of text and code. It is by far the most expensive stage and produces a **base model**.
+- Loss: **cross-entropy** on the next token. Compute: about **6 × parameters × tokens** FLOPs.
+- **Scaling laws**: loss falls smoothly as parameters, data and compute grow. **Chinchilla** showed ~20 tokens per parameter is compute-optimal for training; today's models are **over-trained** on far more data, because a smaller model is cheaper to serve forever.
+- A base model continues text. It does not reliably follow instructions or refuse harmful ones.
+? What did Chinchilla show? → Earlier models were too big for their data. Scale parameters and tokens together, roughly 20 tokens per parameter.
+! Pre-training = knowledge. Post-training = behaviour.
+
+## SFT, RLHF and DPO
+> After pre-training, **SFT** (supervised fine-tuning) shows the model good responses to prompts so it follows instructions. **RLHF** or **DPO** then steers it toward answers humans prefer: helpful, honest, safe.
+```text
+base model → SFT (instruction → ideal answer) → preference tuning (RLHF or DPO) → chat model
+```
+- **RLHF**: humans rank answers, a **reward model** learns those rankings, then **PPO** optimises the LLM against it with a **KL penalty** so it does not drift too far from the SFT model.
+- **DPO**: skips the reward model and the RL loop. A simple classification-style loss directly raises the probability of the chosen answer over the rejected one. Simpler, stabler, cheaper.
+? RLHF vs DPO? → Same goal (learn from preferences). RLHF trains a reward model then runs RL; DPO optimises preference pairs directly in one supervised-style step.
+! SFT teaches the format. Preference tuning teaches taste.
+
+## Reasoning Models
+> **Reasoning models** are trained with **reinforcement learning on verifiable rewards** (maths answers, passing unit tests) so they learn to produce a long hidden **chain of thought** before the final answer. They trade **more inference tokens for better accuracy**.
+- Scaling shifts from "train bigger" to "**think longer**" (test-time compute).
+- They are slower and pricier per answer and over-think simple questions, so **route**: cheap model for easy tasks, reasoning model for hard ones.
+- Control cost with a reasoning-effort or thinking-budget setting. Keep prompts simple; skip "think step by step".
+? When would you not use a reasoning model? → Latency-sensitive, simple extraction or classification, high-volume cheap calls.
+! Pay in thinking tokens instead of parameters.
+
+## Distillation
+> **Distillation** trains a small **student** model to imitate a large **teacher**, using the teacher's outputs (answers or full probability distributions) as training data. You keep most of the quality at a fraction of the serving cost.
+- Common recipe: let a strong model generate or label thousands of examples, then fine-tune a small model on them. Check the provider's terms before using outputs of a hosted model to train another.
+? Why distil instead of just calling the big model? → Latency, cost at scale, privacy, and the ability to run on your own hardware.
+! Teacher answers, student learns.
+
+## Why LLMs Hallucinate
+> A **hallucination** is fluent output that is false or unsupported. It happens because the model optimises for **likely text**, has gaps and stale knowledge, and has no built-in way to say "I don't know".
+- **Causes**: missing or outdated knowledge, ambiguous prompts, rewarding confident answers in training, long noisy context, sampling randomness.
+- **Reduce it**: ground answers in retrieved sources (**RAG**) and require citations; allow "not found"; lower temperature; validate outputs against tools, schemas or a second check; evaluate on questions with known answers.
+- You cannot reach zero. Design the product so a wrong answer is caught or low-impact.
+? How would you handle it in production? → Ground in sources, force citations, add a "don't know" path, validate outputs, and measure faithfulness with an eval set.
+! Fluent is not the same as true.
+
+### Inference and Serving
+
+## Prefill vs Decode
+> Serving an LLM has two phases. **Prefill** processes the whole prompt in parallel (compute-bound) and sets **time to first token**. **Decode** generates one token per step (memory-bound) and sets **tokens per second**.
+- Decode is slow because each new token must read **all the weights and the KV cache** from GPU memory. Output tokens cost more than input tokens for this reason (often 3 to 5x the price).
+- **TTFT** (time to first token) = what the user feels as "it started". **TPOT / tokens per second** = streaming speed.
+? Why is generating tokens slower than reading them? → Reading is one big parallel pass; generating is a long chain of small sequential passes limited by memory bandwidth.
+! Prefill reads fast, decode writes slowly.
+
+## The KV Cache
+> While generating, each token needs the **Keys and Values** of all earlier tokens. The **KV cache** stores them so they are computed once and reused, turning each decode step from recomputing everything into one small step.
+```text
+KV bytes per token = 2 × layers × kv_heads × head_dim × bytes_per_value
+Llama-3-8B: 2 × 32 × 8 × 128 × 2 B (FP16) = 131,072 B = 128 KB per token
+8,000-token chat ≈ 1 GB of cache per user
+```
+- The cache **grows with sequence length and with every concurrent user**, so it often limits how many requests fit on one GPU, not the weights.
+- Shrink it with **GQA/MQA**, **quantising the cache**, sliding windows, and prefix sharing.
+? Where does the memory go when serving many users? → Weights are a fixed cost; the KV cache is per request, so concurrency and long contexts eat the rest of the GPU.
+! Cache the keys and values so you never recompute the past.
+
+## Cheaper Attention: GQA, FlashAttention
+> **GQA/MQA** make attention cheaper by letting many query heads **share** a few key/value heads (a smaller KV cache). **FlashAttention** computes the same exact attention faster by working in small tiles inside fast on-chip memory.
+- **MHA** (every head has its own K/V) → **GQA** (groups share K/V) → **MQA** (one K/V for all). Quality stays close; the cache shrinks 4 to 8x.
+- **FlashAttention** is **exact**, not an approximation: it avoids materialising the n×n score matrix, so memory is linear in length and it is much faster on GPUs.
+- Others: **sliding-window** attention (look at only the last w tokens), **MLA** (compress K/V into a latent).
+? Is FlashAttention an approximation? → No. Same maths and same output, different memory access pattern.
+! Same answer, fewer trips to memory.
+
+## Continuous Batching and PagedAttention
+> **Continuous batching** lets a server add new requests into the running batch and drop finished ones at every token step, so the GPU is never idle waiting for the slowest request. **PagedAttention** (vLLM) stores the KV cache in small fixed blocks like OS memory pages, removing fragmentation.
+- Static batching waits for the whole batch to finish. Continuous batching raises **throughput several times** for the same hardware.
+- Paged blocks also let requests **share a common prefix** (system prompt) without copying it.
+? What problem does PagedAttention solve? → KV caches are variable and growing; contiguous allocation wastes memory. Pages cut waste to a few percent and allow sharing.
+! A restaurant that seats guests as tables free up, not in fixed waves.
+
+## Speculative Decoding and Prefix Caching
+> **Speculative decoding**: a small **draft** model guesses the next few tokens cheaply, and the big model **verifies** them all in one pass, keeping the correct prefix. You get the big model's exact output, faster. **Prompt (prefix) caching** reuses the KV cache of an unchanged prompt start.
+- Speculative decoding speeds decode 2 to 3x when the draft is often right; the output distribution is **identical** to the big model.
+- **Prompt caching** (hosted APIs): a repeated long prefix (system prompt, tools, documents) is billed at a discount and processed faster. Put **static content first, dynamic content last**.
+? How do you design a prompt for caching? → Stable prefix (instructions, tools, examples), variable parts (user question, retrieved text) at the end. Any change in the prefix breaks the cache.
+! Guess cheap, check once. Do not re-read what has not changed.
+
+## Sampling: Temperature, Top-p, Top-k
+> The model outputs probabilities; **sampling settings** decide how adventurous the pick is. **Temperature** reshapes the distribution (divides logits before softmax), **top-p** keeps only the smallest set of tokens covering probability p, **top-k** keeps the k most likely.
+| Setting | Low | High |
+|---|---|---|
+| temperature | Focused, repeatable (0 to 0.3) | Varied, creative (0.8 to 1+) |
+| top-p | Narrow set of likely tokens | Wider set |
+| max_tokens | Short, cheaper | Long, may cut off |
+- Change **temperature or top-p**, not both. Use low values for extraction, classification and code; higher for brainstorming.
+- **Temperature 0 is not guaranteed deterministic**: GPU floating-point, batching and (in MoE) routing can still change results.
+? What does temperature do mathematically? → logits ÷ T before softmax. Small T sharpens toward the top token; large T flattens toward uniform.
+! Temperature is a creativity dial, not a truth dial.
+
+## Quantization
+> **Quantization** stores weights (and sometimes the KV cache) in fewer bits, such as 8 or 4 instead of 16, so the model needs less memory and runs faster, at a small quality cost.
+| Format | Memory vs FP16 | Quality | Note |
+|---|---|---|---|
+| FP16 / BF16 | 1x | Reference | Training and high-quality serving |
+| FP8 / INT8 | 1/2 | Near lossless | Common in production |
+| INT4 (GPTQ, AWQ) | 1/4 | Small drop | GPU serving, fits big models |
+| GGUF | 1/4 and up | Varies | llama.cpp, laptops, CPU |
+- **GPTQ** and **AWQ** are post-training methods; AWQ protects the most important weights. **QLoRA** trains LoRA adapters on top of a 4-bit base.
+- A **larger model at 4-bit usually beats a smaller model at 16-bit** in the same memory.
+? Does quantization change the architecture? → No. Same model, lower-precision numbers, so some rounding error.
+! Fewer bits per weight, more model per GPU.
+
+## GPU Memory Math
+> To size a deployment, add **weights + KV cache + overhead**. Weights alone are parameters × bytes per parameter.
+```text
+weights  = params × bytes        7B  FP16 ≈ 14 GB      70B FP16 ≈ 140 GB      70B INT4 ≈ 35 GB
+KV cache = tokens × per-token KV × concurrent requests
+total    ≈ weights + KV cache + 10–20% overhead
+```
+- A 70B model in FP16 needs **two 80 GB GPUs** (tensor parallelism) before any cache. At INT4 it fits on one 80 GB card with room for the cache.
+? How much GPU memory do you need for a 70B model? → About 140 GB in FP16, about 70 GB in INT8, about 35 GB in INT4, plus KV cache for your traffic.
+! Weights are the floor. The cache is the ceiling you hit under load.
+
+## API or Self-Host?
+> Use a **hosted API** by default. Self-host when privacy rules, steady high volume, latency or customisation make owning the GPUs cheaper or necessary.
+| Factor | Hosted API | Self-host |
+|---|---|---|
+| Start-up | Minutes | Weeks (infra, serving, on-call) |
+| Cost shape | Pay per token | Fixed GPU cost, cheap at high utilisation |
+| Data control | Provider terms apply | Stays in your VPC |
+| Quality | Frontier models | Open models, tunable |
+| Ops burden | None | Scaling, updates, monitoring |
+- Break-even depends on **utilisation**: idle GPUs lose to pay-per-token. Engines: **vLLM, SGLang, TGI, TensorRT-LLM, llama.cpp/Ollama**.
+? When do you self-host? → Strict data residency, sustained high traffic, need for a fine-tuned open model, or very low latency control.
+! Rent until the meter is bigger than the mortgage.
+
+### Interview Toolkit
+
+## Explain a Transformer in 60 Seconds
+> Say it in this order and you will sound clear and complete.
+- "Text is split into **tokens** and turned into **embeddings** with **positional** information."
+- "Each layer has **self-attention**, where every token looks at earlier tokens to decide what is relevant, and a **feed-forward network** that processes each token. Residual connections and normalisation keep deep stacks trainable."
+- "A final layer gives a **probability for every token**. We **sample** one, append it, and repeat. A **KV cache** avoids recomputing the past."
+- "It is **pre-trained** on next-token prediction, then **SFT** and **RLHF/DPO** make it follow instructions safely."
+! Tokens → embeddings → attention + FFN × N → probabilities → sample → repeat.
 
 ## Numbers to Remember
-```text
-1 token ≈ 4 chars ≈ 0.75 words           output tokens ≈ 3–5× input price
-weights = params × bytes: 7B ≈ 14 GB FP16, 70B ≈ 140 GB FP16, ÷4 at INT4
-KV/token = 2 × layers × kv_heads × head_dim × bytes   (Llama 3 8B ≈ 128 KB)
-training FLOPs ≈ 6 × params × tokens      inference ≈ 2 × params FLOPs/token
-```
+| Fact | Number |
+|---|---|
+| Tokens vs text | 1 token ≈ 4 characters ≈ 0.75 words |
+| Output vs input price | Output often 3 to 5x |
+| 7B weights | 14 GB FP16, 3.5 GB INT4 |
+| 70B weights | 140 GB FP16, 35 GB INT4 |
+| KV per token, Llama-3-8B | 128 KB (FP16) |
+| Training compute | ≈ 6 × params × tokens FLOPs |
+| Inference compute | ≈ 2 × params FLOPs per token |
+| Chinchilla ratio | ≈ 20 tokens per parameter |
+| Attention cost | O(n²) in sequence length |
+! Memorise the memory rule: params × bytes.
 
-### Prompting
-
-## Prompt Anatomy
-- Role + goal → instructions and constraints → context in **XML tags** → examples → output format (schema) → "if unsure, say so".
-- **Static first, dynamic last** (cacheable prefix). Long documents first, question last.
-! Write the eval cases before you tune the prompt.
-
-## Techniques: Which When
-```text
-format / classify / extract   few-shot + Structured Outputs (JSON Schema)
-maths / logic / multi-step    CoT or a reasoning model; + self-consistency (majority vote)
-planning / search             Tree of Thoughts: branch → evaluate → backtrack
-hard problem                  least-to-most: decompose → solve in order
-knowledge questions           RAG; step-back question for background
-multi-stage task              prompt chaining with code checks between steps
-needs tools                   function calling / ReAct loop
-```
-
-## Context Engineering
-- The smallest set of high-signal tokens: instructions, tools, retrieved knowledge, memory, history and examples, each with a **token budget**.
-- Failures: poisoning, distraction, confusion, clash, lost in the middle.
-- Fixes: compaction, just-in-time retrieval, structured notes, sub-agents, dated sources.
-
-## Sampling Knobs
-- **temperature** (0 for deterministic tasks, 0.7–1 for creative), **top_p** (change one of the two, not both), **max_tokens**, **stop**, presence and frequency penalties.
-- Reasoning models: use reasoning effort instead of temperature, and keep prompts simple.
-
-### APIs & Production
-
-## API Essentials
-- Messages: system / user / assistant / tool. The API is **stateless**, so resend the history each call.
-- **Structured Outputs** (strict JSON Schema) > JSON mode > "please reply in JSON".
-- **Tool calling loop**: model → tool_calls → run them → tool results → model … until it answers or hits the limit.
-- **Streaming** (SSE) for UX. **Batch API** for offline work (~50% cheaper).
-
-## Reliability & Cost
-- Retry 429 and 5xx with **exponential backoff + jitter**. Set timeouts. Fall back to another model.
-- Cost levers: smaller model, shorter prompts, **prompt caching**, caching responses, capping output, batching, routing easy tasks to cheap models.
-- Security: prompt injection (direct and indirect), jailbreaks, least-privilege tools, output validation.
-
-## Inference & Serving
-- **KV cache**, **continuous batching**, **PagedAttention** (vLLM), **prefix caching**, **speculative decoding** (draft + verify, same output).
-- **Quantization**: FP16 → FP8/INT8 (near-lossless) → INT4 (GPTQ, AWQ, GGUF). A bigger model at 4-bit often beats a smaller model at 16-bit.
-- Engines: vLLM, SGLang, TGI, TensorRT-LLM, llama.cpp / Ollama.
-
-### When to Train
-
-## The Decision Ladder
-```text
-1 prompt + examples + better model    hours
-2 RAG / tools          (doesn't KNOW)  days–weeks
-3 fine-tune LoRA/DPO   (doesn't DO)    data + $10s–$1000s
-4 continued pre-train  (whole domain/language missing)
-5 from scratch         (almost never)
-```
-! Climb only when the eval says the rung below can't reach the bar.
-
-## RAG vs Fine-Tuning
-```text
-RAG           facts, fresh/private data, citations, permissions, instant updates
-Fine-tune     format, tone, narrow task skill, small cheap model, shorter prompts
-Both          fine-tune behaviour + RAG knowledge (RAFT trains use of context)
-Neither       small static corpus → long context / CAG with prompt caching
-```
-
-## LoRA & QLoRA
-- **LoRA**: W = W₀ + (α/r)·B·A, base frozen, r 8–64, LR ~2e-4, all linear layers, ~0.1–1% of params trainable. Merge it or hot-swap adapters.
-- **QLoRA**: base in 4-bit NF4 + double quantization + paged optimisers → 70B on one 48–80 GB GPU.
-- Data: chat JSONL, the same system prompt as production, loss on assistant tokens, quality > quantity (start with 50–100, then double).
-- Watch: validation loss rising = overfitting. Forgetting → run general evals.
+## Traps Interviewers Set
+- "Temperature 0 means deterministic." **Almost**, not guaranteed (floating point, batching, MoE routing).
+- "A bigger context window removes the need for RAG." **No**: cost, latency, lost-in-the-middle, and no access control or citations.
+- "Fine-tuning teaches the model new facts." **Poorly**; use RAG for knowledge, fine-tuning for behaviour and format.
+- "More parameters is always better." **Not at equal cost**: data, training recipe, quantisation and routing matter.
+- "The model remembers earlier chats." **No**: the API is stateless; you resend the history.
+- "MoE is cheaper to run so it needs less memory." **No**: only compute is lower; every expert stays in memory.
+! Almost every trap is a confusion between knowledge, behaviour, compute and memory.

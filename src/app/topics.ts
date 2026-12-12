@@ -29,7 +29,9 @@ export const GROUPS: Group[] = [
     { id: 'cheat-html-css', name: 'HTML & CSS' },
   ] },
   { name: 'AI Engineering', topics: [
-    { id: 'cheat-llm', name: 'LLMs, Prompting & Fine-Tuning' },
+    { id: 'cheat-llm', name: 'LLM Fundamentals' },
+    { id: 'cheat-prompting', name: 'Prompting & LLM APIs' },
+    { id: 'cheat-fine-tuning', name: 'Fine-Tuning' },
     { id: 'cheat-rag', name: 'RAG' },
     { id: 'cheat-agents', name: 'Agents & MCP' },
     { id: 'cheat-evals', name: 'LLM Evals' },
@@ -62,7 +64,7 @@ export const MOVED: Record<string, string> = {
   java: 'cheat-java', 'java-streams': 'cheat-java-streams', 'spring-boot': 'cheat-spring-boot', rest: 'cheat-rest',
   hibernate: 'cheat-hibernate', testing: 'cheat-junit-mockito', sql: 'cheat-sql', angular: 'cheat-angular',
   typescript: 'cheat-typescript', javascript: 'cheat-javascript', 'html-css': 'cheat-html-css',
-  'llm-apis': 'cheat-llm', 'llm-architecture': 'cheat-llm', 'fine-tuning': 'cheat-llm', rag: 'cheat-rag', 'rag-2': 'cheat-rag',
+  'llm-apis': 'cheat-prompting', 'llm-architecture': 'cheat-llm', 'fine-tuning': 'cheat-fine-tuning', rag: 'cheat-rag', 'rag-2': 'cheat-rag',
   agents: 'cheat-agents', evals: 'cheat-evals', 'ml-basics': 'cheat-ml', python: 'cheat-python', fastapi: 'cheat-fastapi',
   security: 'cheat-spring-security', caching: 'cheat-caching', dsa: 'cheat-dsa', 'dsa-2': 'cheat-dsa', 'dsa-3': 'cheat-dsa',
 };

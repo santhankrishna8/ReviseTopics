@@ -1,74 +1,171 @@
-# 01 | AI System Design Cheat Sheet | The answer framework for AI system design rounds, plus worked scenarios: RAG assistants, support agents, cost cuts, RAG vs fine-tuning calls, and scaling. | AI design on one page
+# 01 | AI System Design Cheat Sheet | The answer framework for AI system design rounds, back-of-envelope numbers, and worked designs: knowledge assistant, support agent, document extraction, code assistant, search, summarisation, LLM gateway, moderation, cost and scale questions. | AI system design
 
 ### Framework
 
 ## The Answer Framework
+> Walk the interviewer through seven steps, **in this order**. It shows structure and stops you jumping straight to a vector database.
 ```text
-1 Clarify     users, use case, corpus/data, quality bar, latency, QPS, languages, privacy, budget
-2 Estimate    docs → chunks → tokens → $ embed; vectors × dims × 4 B; QPS × tokens → $ LLM
-3 Architect   ingestion │ retrieval │ model(s) │ tools │ guardrails │ eval │ ops
-4 Deep-dive   chunking, embeddings, vector DB, retrieval, prompting, agent vs workflow
+1 Clarify     users, use case, data, quality bar, latency, QPS, languages, privacy, budget
+2 Estimate    docs → chunks → tokens → $ to embed · vectors × dims × 4 B · QPS × tokens → $ for the LLM
+3 Architect   ingestion │ retrieval │ model(s) │ tools │ guardrails │ evaluation │ operations
+4 Deep-dive   chunking, embeddings, vector DB, retrieval, prompting, agent or workflow
 5 Evaluate    golden set, metrics, CI gate, online signals
 6 Operate     tracing, cost and latency dashboards, freshness, security, rollback
-7 Trade-offs  quality vs latency vs cost; managed vs self-hosted; agent vs workflow
+7 Trade-offs  quality vs latency vs cost · managed vs self-hosted · workflow vs agent
 ```
-! Start simple (advanced RAG or a workflow), then add complexity only where the evals demand it.
+- **Start simple** (advanced RAG or a workflow) and add complexity only where the evals demand it.
+? What is the first thing you do in an AI design question? → Clarify requirements and constraints: who uses it, what quality, latency and cost are needed, what data and permissions exist.
+! Clarify, estimate, draw, deep-dive, evaluate, operate, trade off.
 
 ## Building Blocks
-- **Models**: frontier for hard reasoning, small for routing / grading / extraction, embeddings, re-ranker.
-- **Data**: vector DB + BM25, SQL, object storage, cache (Redis), memory store.
-- **Control**: workflow engine or agent graph, LLM gateway (routing, fallbacks, rate limits, keys).
-- **Safety**: auth + ACL filters, input/output guardrails, approvals, sandbox, audit.
-- **Quality**: eval harness, tracing, feedback loop.
+- **Models**: a frontier model for hard reasoning, a **small model** for routing, grading and extraction, an **embedding model**, a **re-ranker**.
+- **Data**: vector store plus BM25, SQL, object storage, cache (Redis), a memory store.
+- **Control**: a workflow engine or agent graph, and an **LLM gateway** (routing, fallbacks, rate limits, keys, budgets).
+- **Safety**: authentication and ACL filters, input and output guardrails, approvals, sandboxes, audit logs.
+- **Quality**: an eval harness, tracing, and a feedback loop.
+! Name the block, then say why this one.
 
-### Scenarios
+## Back-of-Envelope Numbers
+```text
+tokens      1 token ≈ 4 characters ≈ 0.75 words       1 page ≈ 500 to 700 tokens
+embed       chunks × tokens ÷ 1M × price               10M chunks × 500 tok = 5B tok ≈ $100 at $0.02/M
+vectors     N × dims × 4 B                              10M × 1,536 × 4 ≈ 61 GB (+20 to 50% index)
+LLM cost    requests × (input + output tokens) × price   1M requests × 3,000 in + 300 out tokens
+            at $0.15 / $0.60 per 1M tokens  →  $450 + $180 ≈ $630 per million requests
+throughput  QPS × latency = concurrent requests         50 QPS × 4 s = 200 in flight
+```
+- In RAG the **LLM input** (retrieved text sent every time) is usually the biggest per-query cost, not embedding or search.
+- Prices are examples; quote the method, then plug in current prices.
+? How would you estimate the cost of a RAG assistant? → Embedding cost once (chunks × tokens × price), storage (vectors × dims × 4 bytes), then per query: retrieved tokens plus the question plus the answer, times the model prices, times traffic.
+! Show the formula, then the arithmetic.
 
-## Internal Knowledge Assistant
-- 2M docs (Confluence, SharePoint, PDFs), 5K employees, ACLs, citations.
-- Connectors + webhooks → Docling/OCR → structure-aware chunks + heading path → embed (3-small or self-hosted BGE-M3) → pgvector/Qdrant + BM25 with ACL metadata.
-- Query: rewrite → hybrid + ACL filter → RRF → re-rank → top 5 → cited answer, "I don't know" allowed.
-- Eval: Recall@10, MRR, faithfulness. Security: cross-tenant tests, injection defences.
+### Worked Designs
 
-## Customer Support Agent
-- Answers, order lookups, refunds ≤ €50, escalation.
-- Tools: `search_kb`, `get_order` (scoped to the customer), `issue_refund` (limit in code + approval), `create_ticket`.
-- LangGraph loop with step budget, checkpoints, interrupt for approval. Memory: profile + past ticket summaries.
-- Eval: simulated conversations, resolution rate, policy compliance, CSAT.
+## Design: Internal Knowledge Assistant
+> **Say it:** **hybrid RAG with permissions and citations**, a re-ranker, and an eval set, over data from Confluence, SharePoint and PDFs.
+- **Scale**: 2M documents, 5K employees, per-document ACLs, answers must cite sources.
+- **Ingestion**: connectors and webhooks → layout parser or OCR → structure-aware chunks with title and heading path → embeddings (API or self-hosted BGE-M3) → vector store plus BM25, with **ACL metadata** on every chunk.
+- **Query**: rewrite → hybrid search with the **user's ACL filter** → RRF → re-rank → top 5 → answer with citations; "I don't know" is allowed.
+- **Evaluation**: Recall@10, MRR, faithfulness. **Security**: cross-tenant and permission tests, injection defences, audit log.
+? How do you keep permissions correct when documents change? → Sync ACLs on every change as part of ingestion, store them with the chunks, filter in the search query, and test with users who must not see certain documents.
+! Retrieve, filter by permission, cite.
+
+## Design: Customer Support Agent
+> **Say it:** a tool-using agent with **narrow tools and limits enforced in code**, grounded in the knowledge base, with human approval for risk.
+- **Tools**: `search_kb`, `get_order` (scoped to the signed-in customer), `issue_refund` (limit in code, approval above it), `create_ticket`.
+- **Control**: an agent graph with a step budget, **checkpoints**, and an interrupt for approval. **Memory**: customer profile and past ticket summaries.
+- **Guardrails**: input and output filters (PII, policy), no secrets in prompts.
+- **Evaluation**: simulated conversations, resolution rate, policy compliance, CSAT; trace cost per resolved conversation.
+? Why enforce the refund limit in code, not in the prompt? → A prompt can be talked around. Code is a hard boundary the model cannot bypass.
+! The model proposes; the system disposes.
+
+## Design: Document Extraction at Scale
+> **Say it:** parse, extract with a **schema-constrained** model, **validate with rules**, and send low-confidence cases to humans.
+- 1M invoices a month → OCR or layout parser → LLM with **Structured Outputs** → validators (totals add up, dates valid, vendor exists) → **human review queue** for low confidence.
+- **Cost**: cheap model first, **escalate** failures to a stronger one. Fine-tune a small model once you have labelled volume.
+- **Metrics**: field-level precision and recall, straight-through rate, cost per document, review rate.
+? How do you handle documents the model is unsure about? → Confidence from validation failures or model signals triggers a stronger model, then a human review queue, and corrections become training and eval data.
+! Extract, check with code, escalate the doubtful.
+
+## Design: Code Assistant Over a Repository
+> **Say it:** AST-aware indexing plus **agentic search tools**, edits as reviewable diffs, tests in a sandbox.
+- **Index**: chunk by function and class, keep file paths and symbols, add keyword and symbol search. Pure vector search is weak for code; **`grep`, `read_file` and language-server tools** often beat it.
+- **Act**: the agent edits files, runs tests in a **sandbox**, and proposes changes as **diffs** for review.
+- **Evaluate** on real issues and test suites (SWE-bench style). Control cost with context compaction and small models for search steps.
+! Let the agent search like a developer, and keep a human on the merge button.
+
+## Design: Semantic Search for an E-Commerce Catalogue
+> **Say it:** **hybrid retrieval** (keyword plus vectors) with filters and a re-ranker, using an LLM only for query understanding and offline enrichment.
+- **Index**: embed product titles, descriptions and attributes; keep structured fields (brand, price, stock) as filters. Enrich with LLM-generated tags **offline**.
+- **Query**: understand intent (spelling, synonyms, "red running shoes under 3000" → filters), hybrid retrieve, re-rank with click and purchase signals, personalise lightly.
+- **Latency target** under 200 ms: no LLM in the hot path; cache popular queries.
+- **Evaluate** with relevance judgements, nDCG, click-through and conversion in A/B tests.
+! Keep the LLM off the critical path of a search box.
+
+## Design: Summarise Long Documents or Meetings
+> **Say it:** **map-reduce** summarisation: split, summarise each part, then summarise the summaries, with a structure suited to the reader.
+- Split by sections or time; **map** step produces notes per part (cheap model); **reduce** step merges into the final summary (stronger model); optionally add **action items and citations** with timestamps.
+- Use long context for single documents that fit; use map-reduce when they do not or cost matters.
+- **Evaluate**: faithfulness (no invented facts), coverage of key points, with LLM judges calibrated on human ratings.
+! Divide, summarise, combine, and keep the citations.
+
+## Design: An LLM Gateway for the Whole Company
+> **Say it:** one internal service in front of every model provider, so teams get **routing, safety and cost control** without each building it.
+- **Features**: auth and per-team **keys and budgets**, **routing** and **fallbacks** across models and providers, **rate limiting**, **caching** (exact and semantic), **PII masking**, guardrails, **logging and tracing**, usage and cost reporting.
+- **Why**: avoid vendor lock-in, survive provider outages, enforce policy centrally, and see cost by team.
+- Risks: it becomes a bottleneck and single point of failure, so make it stateless, scalable and multi-region.
+? Why put a gateway between apps and model providers? → Central control: switch or fail over models without code changes, enforce budgets, security and logging, and cache responses.
+! One door for all model traffic.
+
+## Design: Content Moderation Pipeline
+> **Say it:** a **cascade**: cheap rules and classifiers first, an LLM for the uncertain middle, humans for the hardest cases.
+- **Layers**: blocklists and regex → a small fast classifier (most traffic ends here) → LLM judge with a policy prompt for ambiguous items → human review queue with feedback into training data.
+- Track **precision and recall per policy category**, latency, and the cost per item; tune thresholds per category risk.
+- Log decisions for appeals and audits.
+! Spend model money only where cheap checks are unsure.
+
+### Decision Questions
+
+## RAG vs Fine-Tune vs Long Context
+| Scenario | Choice |
+|---|---|
+| HR policy bot, policies change often | RAG |
+| Classify 5M tickets a day | Fine-tune or distil a small model |
+| Legal drafting: clauses plus house style | RAG for clauses, fine-tune for style |
+| One fixed 80-page manual, low traffic | Long context or CAG |
+| Model is weak in a rare language | Continued pre-training plus SFT plus RAG |
+| Needs live data or actions | Tools or an agent |
+? When do you need RAG and when fine-tuning? → RAG for knowledge that changes or must be cited. Fine-tuning for stable behaviour, format or cost at high volume.
+! Knowledge = RAG. Behaviour = fine-tune. Small and fixed = just paste it.
 
 ## Cut LLM Cost by 50%
-- Measure tokens per stage first. Then: fewer, better RAG chunks (re-rank), compress history, **prompt caching**, **route** easy traffic to a small model, semantic cache, Batch API offline, cap output.
-- Long term: **distil / fine-tune** a small model for the high-volume narrow task.
+- **Measure first**: tokens and dollars per stage, per feature. Fix the biggest line item.
+- **Send fewer, better tokens**: re-rank and compress retrieved chunks, trim history, shorter prompts, cap output length.
+- **Cache**: prompt prefix caching, exact and semantic response caches.
+- **Route** easy traffic to a small model and keep the large model for hard cases; use the **Batch API** for offline work.
+- **Long term**: **distil or fine-tune** a small model for the high-volume narrow task.
+? Your RAG app costs too much. What do you change first? → Measure tokens per stage, then cut retrieved context via re-ranking and compression and enable prompt caching before changing models.
+! Measure, trim tokens, cache, route.
 
-## RAG vs Fine-Tune Calls
-```text
-HR policy bot, policies change           RAG
-classify 5M tickets/day                  fine-tune / distil a small model
-legal drafting: clauses + house style    RAG + fine-tune
-one fixed 80-page manual, low traffic    long context / CAG
-model weak in a rare language            continued pre-train + SFT + RAG
-```
-
-## Document Extraction at Scale
-- 1M invoices/month → OCR/layout parser → LLM with **Structured Outputs** (schema) → validators (totals add up, dates valid) → human review queue for low confidence.
-- Cheap model first, escalate failures to a strong model. Fine-tune once you have labelled volume.
-
-## Code Assistant over a Repo
-- Index with AST-aware chunks (functions, classes) + symbol and keyword search + file paths. Agentic search tools (`grep`, `read_file`) beat pure vectors for code.
-- Sandbox execution for tests. Changes as diffs for review. Eval on real issues (SWE-bench style).
+## Make It Faster
+- **Stream** the answer (perceived latency), parallelise independent calls (rewrite, search, other tools), cache.
+- Skip steps by **routing** (no rewrite for simple queries), use smaller models for planning and grading steps, reduce output length.
+- Cut the **re-rank** candidate count, co-locate services, and avoid long sequential agent chains in the hot path.
+! Parallel, cached, streamed.
 
 ## Scale to 100M Documents
-- Partition/shard by tenant, distributed vector DB (Milvus, Qdrant cluster, Vespa) or object-storage search, quantize (int8 / binary + re-score), tiered hot/cold storage, horizontal ingestion workers, Batch embedding.
+- **Shard** by tenant or hash; replicate for availability. Use a distributed vector engine (Milvus, Qdrant cluster, Vespa) or object-storage search for cold data.
+- **Compress**: Matryoshka dimensions, int8 or binary quantisation with re-scoring, IVF-PQ.
+- **Tier** hot and cold data, ingest with horizontal workers and **batch embedding**, filter by metadata to shrink the search space.
+- Watch recall after compression; re-measure with the golden set.
+? How would you scale to 100M documents? → Shard and replicate the index, quantise vectors, tier cold data, parallelise ingestion, and verify recall and latency against the golden set at each step.
+! Shard, shrink, tier.
 
 ### Talking Points
 
 ## Latency Budget
 ```text
-rewrite 150–500 ms · embed 10–100 · search 10–80 · re-rank 50–300 · TTFT 300–1500 · stream the rest
+query rewrite 150 to 500 ms · embed 10 to 100 · search 10 to 80 · re-rank 50 to 300 · LLM first token 300 to 1500 · stream the rest
 ```
-- Parallelise searches, cache prefixes, route to skip steps, stream everything.
+- Parallelise searches, cache prefixes, route to skip steps, stream everything. Set a **budget per stage** and watch the p95, not the average.
+! Budget every hop.
 
 ## Failure Modes to Mention
-- Bad parsing, wrong chunking, vocabulary mismatch (add BM25), poor ranking (re-rank), stale or conflicting docs, lost in the middle, prompt injection, permission leaks, agent loops, cost blow-ups.
+- **Retrieval**: bad parsing, wrong chunking, vocabulary mismatch (add BM25), poor ranking (add a re-ranker), stale or conflicting documents, lost in the middle.
+- **Safety**: prompt injection, permission leaks, PII exposure.
+- **Systems**: agent loops, retry storms, cost blow-ups, provider outages (add fallbacks).
+! Naming failure modes unprompted is a seniority signal.
 
 ## What "Production-Ready" Means
-- Meets eval thresholds on a representative golden set, passes security tests, within latency and cost budgets, observable, has rollback and fallback models, and a feedback loop into the test set.
+- Meets thresholds on a **representative golden set**, passes **security and permission** tests, stays within **latency and cost budgets**.
+- **Observable** (traces, dashboards, alerts), has **rollback and fallback models**, and a **feedback loop** into the test set.
+? How do you know it is ready to launch? → Agreed metrics on the golden set, security tests passed, budgets met, monitoring and rollback ready, and a limited rollout to watch real behaviour.
+! Measured, safe, observable, reversible.
+
+## Trade-offs to State Out Loud
+- **Quality vs latency vs cost**: re-ranking and reasoning models raise quality and cost.
+- **Managed vs self-hosted**: speed to market vs control and unit cost at scale.
+- **Workflow vs agent**: predictability vs flexibility.
+- **RAG vs long context vs fine-tuning**: freshness and citations vs simplicity vs behaviour.
+- **Build vs buy** for each component, and **what you would do next with more time**.
+! Every choice has a price. Say it.

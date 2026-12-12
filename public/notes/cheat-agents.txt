@@ -1,94 +1,264 @@
-# 01 | Agents & MCP Cheat Sheet | Agentic AI on one page: the layers, autonomy levels, the loop, patterns, memory, MCP and A2A, frameworks, guardrails, cost and evaluation. | Agents on one page
+# 01 | Agents & MCP Cheat Sheet | What an agent is, the loop, patterns, tools and MCP, memory and state, guardrails, cost, evaluation, agentic coding tools and a worked support-agent design. | Agents and MCP
 
 ### Foundations
 
-## The Agentic Stack
+## What Is an AI Agent?
+> An **agent** is an LLM that **decides its own next steps in a loop**: it picks a tool, runs it, reads the result, and repeats until the goal is met. A **workflow** has steps fixed by your code; a **chatbot** only replies.
+| | Chatbot | Workflow | Agent |
+|---|---|---|---|
+| Who decides the steps | Nobody (one reply) | Your code | The model |
+| Tools | None | Fixed calls | Chosen at run time |
+| Predictability | High | High | Lower |
+| Cost and latency | Low | Medium | Highest |
+| Good for | Q&A | Known processes | Open-ended tasks |
+- The loop: **observe → think → act (tool) → observe result → …** until done or a budget is hit.
+? Workflow or agent: how do you decide? → If you can write the steps down, build a workflow. Use an agent only when the path depends on what is found along the way, and success can be checked.
+! Workflow = your code is the boss. Agent = the model is the boss.
+
+## Autonomy Levels and When Not to Use an Agent
+> Use the **lowest level that works**. Each step up adds cost, latency, variance and risk.
 ```text
-1 Interface        chat, API, Slack, voice, jobs
-2 Orchestration    loop / graph, planning, routing, retries, budgets, HITL
-3 Model            frontier planner + small router/grader; structured output
-4 Context/memory   prompt, history, compaction, long-term memory
-5 Knowledge        RAG, SQL, search, graphs
-6 Tools            function calling, MCP, sandboxed code, browser
-7 Guardrails       input/output/action checks, permissions, approvals
-8 Eval/observe     traces, offline suites, online judging, feedback
-9 Infrastructure   gateway, queues, state store, caching, secrets, quotas
+L0 single LLM call → L1 workflow / chain (code decides) → L2 router + single tool → L3 agent loop → L4 multi-agent, long-running
 ```
+- **Do not use an agent when**: the steps are known (workflow), latency or cost budgets are tight at high volume, correctness must be perfect and cannot be verified automatically, there are no good tools, or you cannot measure success.
+? When would you not use an agent? → Known steps, strict latency or cost, no way to verify the result, or no reliable tools.
+! Boring and predictable beats clever and flaky.
 
-## Autonomy Levels
-- **L0** single call → **L1** workflow / chain (code decides) → **L2** router / single tool → **L3** agent loop → **L4** multi-agent / long-running.
-! Use the lowest level that works. Each step up adds cost, latency, variance and risk.
-
-## The Loop
+## The Agent Loop in Code
 ```python
-for step in range(MAX_STEPS):
-    r = llm(messages, tools=tools)
-    if not r.tool_calls:
-        return r.text                                  # final answer
-    for call in r.tool_calls:
-        result = run_tool(call, user=current_user)     # validate args, enforce permissions
+for step in range(MAX_STEPS):                       # a hard cap, always
+    reply = llm(messages, tools=tools)
+    if not reply.tool_calls:
+        return reply.text                            # the model decided it is done
+    for call in reply.tool_calls:
+        result = run_tool(call, user=current_user)   # validate args, enforce permissions
         messages.append(tool_result(call.id, result))
 return "Stopped: step budget reached"
 ```
+- The model proposes a tool call; **your code** validates and runs it and feeds back the result (or the error).
+- Every iteration resends the **whole history**, so context grows and cost rises with every step.
+? How does the tool-calling loop work in code? → Call the model with tools, run any tool calls it returns, append the results to the messages, and loop until it replies with plain text or the step cap is reached.
+! A while-loop around an LLM, with a leash.
 
-### Patterns & Memory
-
-## Patterns
-- **ReAct**: Thought → Action → Observation, repeated.
-- **Plan-and-Execute**: plan up front, execute the steps, re-plan on failure.
-- **Reflection / Reflexion**: critique and retry. Best with external feedback (tests, validators).
-- **Multi-agent**: supervisor / router, hierarchical, pipeline, peer debate. Clear owner + termination condition.
-- **Workflows**: prompt chaining, routing, parallelisation, orchestrator-workers, evaluator-optimiser.
-
-## Memory
+## The Parts of an Agent
+- **Brain**: the LLM that reasons and chooses actions. **Tools**: functions, APIs, search, code execution, other agents.
+- **Memory**: short-term (the current thread) and long-term (facts across sessions). **Planning**: how it breaks down the goal.
+- **Orchestration**: the loop, retries, budgets, state, human approval. **Guardrails** and **evaluation** wrap everything.
 ```text
-short-term   thread messages + scratchpad, checkpointed; trim / summarise / clear old tool output
-semantic     facts & preferences ("prefers Python")
-episodic     past sessions and how tasks went (few-shot from experience)
-procedural   rules / instructions the agent follows and refines
+Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context and memory → Knowledge (RAG, SQL) → Tools (functions, MCP, sandboxed code) → Guardrails → Eval and tracing
 ```
-- Write in the hot path (a tool) or in the background (extract after the session). Retrieve the profile + top-k by relevance and recency.
-- Users can view and delete. Watch for **memory poisoning**.
+? Where does RAG sit in an agent architecture? → As a knowledge tool: the agent decides when to call `search_docs`. Fine-tuning shapes the model's behaviour underneath.
+! Brain, hands, memory, rules.
 
-### Protocols & Frameworks
+### Patterns
 
-## MCP
-- Host (the app) → one **client** per server → **server** exposes **tools** (model-controlled), **resources** (app-controlled), **prompts** (user-controlled).
-- JSON-RPC 2.0 over **stdio** (local) or **Streamable HTTP** (remote). OAuth 2.1 for remote servers, no token passthrough.
-- Tool design: clear names and descriptions, typed schemas, compact results, read-only hints.
+## ReAct
+> **ReAct** (Reason + Act) interleaves a **Thought**, an **Action** (tool call) and an **Observation** (the result), repeating until it can answer. It is the default single-agent pattern.
+- Strength: it adapts to what each tool returns and the reasoning is visible for debugging. Weakness: it can wander, loop, and cost many calls.
+- Native function calling is ReAct with validated, structured actions.
+? ReAct vs Plan-and-Execute? → ReAct decides one step at a time (flexible, may drift). Plan-and-Execute plans first and then runs the steps (cheaper and more focused, brittle if the plan is wrong unless it can re-plan).
+! Think a little, act a little, look.
 
-## A2A
-- **Agent-to-agent**: Agent Card (skills, endpoint, auth) → send a task → status stream → artifacts. The remote agent stays opaque.
-- MCP = agent ↔ tools. A2A = agent ↔ agent.
+## Plan-and-Execute
+> A **planner** model writes the full step list first; an **executor** (often a cheaper model) carries out each step; if a step fails or new facts appear, it **re-plans**.
+- Pros: fewer expensive planning calls, clearer progress, easy human approval of the plan. Cons: the plan can be wrong, and needs a re-plan path.
+- **Plan-and-Solve** prompting is the lightweight version: "first make a plan, then follow it".
+- Good for long tasks, research and coding where steps are fairly predictable.
+! Draw the map, then walk it, redraw if blocked.
 
-## Frameworks
-```text
-LangGraph            state graph, reducers, checkpointers, interrupt(), time travel
-OpenAI Agents SDK    agents, handoffs, guardrails, tracing
-Claude Agent SDK     the Claude Code harness as a library: tools, MCP, subagents
-CrewAI               role-based crews and tasks
-AutoGen / AG2        conversational multi-agent
-LlamaIndex Workflows event-driven, RAG-first
-Temporal / Inngest   durable execution for long tasks
+## Reflection and Self-Correction
+> **Reflection** has the model critique its own output and retry. It works best with **external feedback** (a failing test, a validator, a tool error), not just "are you sure?".
+- **Self-Refine**: draft → critique → revise. **Reflexion**: keep written lessons from failed attempts in memory for the next try.
+- Without a real signal, self-critique often agrees with itself and wastes tokens.
+? When does reflection work? → When something outside the model can say "that was wrong": unit tests, compilers, schema validators, retrieval checks.
+! Revise with evidence, not feelings.
+
+## Workflow Patterns
+- **Prompt chaining**: a fixed sequence of calls with checks. **Routing**: classify, then send to a specialised path.
+- **Parallelisation**: split independent subtasks, or run the same task several times and vote.
+- **Orchestrator-workers**: a lead model splits the task dynamically and delegates to workers.
+- **Evaluator-optimiser**: one model generates, another critiques, loop until good.
+! Most "agents" in production are really one of these five.
+
+## Multi-Agent Systems
+> Use **several agents** when one agent's context, tool list or skills become too crowded, or when parts of the work can run in parallel. Every extra agent adds cost, latency and ways to fail.
+- **Supervisor / router**: a lead agent delegates to specialists and merges results. **Hierarchical**: supervisors of supervisors. **Peer / debate**: agents critique each other. **Pipeline**: agent A's output feeds agent B.
+- Give each agent a **clear role, small toolset and a termination condition**. Pass compact summaries between them, not raw histories.
+- Failure modes: agents talking in circles, duplicated work, context blow-up, unclear ownership, runaway cost.
+? When would you use multiple agents instead of one? → When specialised prompts and tools, separate contexts, or parallel work clearly beat one agent; otherwise one agent with good tools is simpler and cheaper.
+? Supervisor vs router? → A router picks one path once. A supervisor keeps coordinating, calls several workers and combines the results.
+! More agents is not more intelligence. It is more coordination.
+
+### Tools and MCP
+
+## Designing Good Tools
+- **Clear name and description**: they are the prompt that decides when the tool is used. Say what it does, when to use it and when not to.
+- **Typed JSON schema**, narrow parameters, enums over free text. **Compact results**: return what the model needs, not a 50 KB dump.
+- Return **useful errors** ("customer not found, try searching by email") so the agent can recover.
+- Make side effects **idempotent**, keep **read and write tools separate**, and enforce permissions in the tool, acting **as the user**.
+- Fewer, well-designed tools beat dozens of overlapping ones.
+? How does a tool report failure? → Return an error result with a message the model can read (MCP marks it `isError`), not a crash, so the agent can retry or change plan.
+! A tool is an API designed for a reader with no manual.
+
+## MCP: What and Why
+> **MCP (Model Context Protocol)** is an open standard that lets any AI application connect to any tool or data source through one protocol. It replaces **M×N custom integrations** with **M clients + N servers**. Think "USB-C for AI tools".
+- **Host** = the AI app (an IDE, a chat app); it enforces policy and creates one **client** per **server**. **Server** = exposes capabilities for one system (GitHub, a database, your API), locally or remotely.
+- Messages are **JSON-RPC 2.0** (`tools/list`, `tools/call`, `resources/read`).
+- Created by Anthropic; donated to the Agentic AI Foundation (Linux Foundation) in December 2025.
+? What problem does MCP solve? → Without it every app needs bespoke code for every tool. With MCP, write a server once and every MCP-capable client can use it.
+! Build the plug once; every device fits.
+
+## MCP Primitives
+| Primitive | Controlled by | What it is | Example |
+|---|---|---|---|
+| Tools | The model | Functions the model can call, with a schema | `create_issue`, `run_query` |
+| Resources | The application | Read-only data identified by a URI | `file://report.pdf`, a DB row |
+| Prompts | The user | Reusable prompt templates | "/summarise-pr" |
+- Client-side features also exist: **sampling** (the server asks the host's model to generate), **roots** (which folders a server may see) and **elicitation** (ask the user for input).
+? When should something be a resource rather than a tool? → When it is data to read into context without side effects, chosen by the app or user. A tool is for actions or computed results the model decides to invoke.
+! Tools act, resources inform, prompts guide.
+
+## MCP Transports and Versions
+- **stdio**: the host launches the server as a local subprocess and talks over standard input and output. Simple and secure for local tools.
+- **Streamable HTTP**: a remote server exposes **one endpoint**; each client message is an HTTP POST, answered by JSON or an SSE stream. It replaced the older HTTP+SSE transport.
+- **Lifecycle**: revisions up to 2025-11-25 start with an `initialize` handshake and a session. The **current 2026-07-28 revision is stateless**: no handshake or session, version and capabilities travel with each request, and servers expose `server/discover`, which makes them easy to scale behind load balancers. Clients fall back for older servers.
+- **Security basics**: validate the `Origin` header (DNS-rebinding), bind local servers to `127.0.0.1`, use TLS for remote.
+? Why was HTTP+SSE replaced? → It needed two connections and long-lived streams; Streamable HTTP uses plain POSTs with optional streaming, which works through proxies and scales better.
+! stdio for local, Streamable HTTP for remote.
+
+## Building an MCP Server
+```python
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("orders")
+
+@mcp.tool()
+def get_order(order_id: str) -> dict:
+    """Return the status and items of one order. Use when the user gives an order ID."""
+    return db.find_order(order_id)           # typed args become the tool's JSON schema
+
+if __name__ == "__main__":
+    mcp.run()                                # stdio by default
 ```
+- The type hints and the docstring become the **schema and description** the model sees. In TypeScript you define inputs with **Zod**.
+- **Test** with the MCP Inspector, then connect from a client (for Claude Code: `claude mcp add`).
+! Decorate a function, the SDK builds the schema.
 
-### Safety & Production
+## MCP Security and Authorization
+- **stdio** servers get credentials from their environment. **Remote** servers use **OAuth 2.1**: the MCP server is a resource server, a separate authorization server issues tokens, and clients use the **authorization code flow with PKCE** and bind the token to the server with the `resource` parameter.
+- **Server rules**: validate the token **audience**; **never pass the client's token through** to upstream APIs (that creates a **confused deputy**); no secrets in results or logs; request **minimal scopes**; enforce per-user authorisation inside every tool.
+- **MCP-specific threats**: **tool poisoning** (malicious instructions hidden in tool descriptions), tool results carrying injected text, malicious servers, and over-broad permissions.
+? How would you secure a database-query MCP tool? → Read-only database user, parameterised queries or an allow-listed query builder, row-level permissions for the caller, size and time limits, audit logs, and no raw SQL from the model.
+! Treat every tool description and result as untrusted input.
 
-## Guardrails
-- **Lethal trifecta**: private data + untrusted content + external communication. Break at least one leg.
-- Input checks (abuse, injection), output checks (schema, PII, policy, groundedness), action checks (allow-lists, argument validation, act as the user).
-- **Human approval** for irreversible, costly or external actions. **Sandbox** code (container / micro-VM, no network, limits).
-- Budgets: steps, tokens, $, time. Loop detection and a kill switch.
+## MCP vs A2A vs Plain Function Calling
+- **Function calling**: the model asks your app to run a function you defined in that app.
+- **MCP**: a standard way for **an agent to reach tools and data** hosted on servers, reusable across apps.
+- **A2A (Agent2Agent)**: a standard for **independent agents to discover each other** (Agent Card), delegate whole tasks, and stream status and artifacts without exposing internals.
+? MCP vs A2A? → MCP connects an agent to tools and data. A2A connects an agent to other agents. An agent often uses MCP for its tools and A2A to collaborate.
+! MCP = agent to tool. A2A = agent to agent.
 
-## Cost & Latency
-- Cost grows ~**quadratically** with steps (the history is resent), so use prompt caching, compaction, small models for routine steps, and budgets.
-- Fewer steps through better tools, parallel tool calls, streaming progress, async for long tasks.
-- Track **cost per successful task**.
+### Memory and State
+
+## Types of Agent Memory
+| Type | Holds | Example |
+|---|---|---|
+| Short-term (working) | The current thread, scratchpad, tool results | The messages in this task |
+| Semantic | Facts and preferences | "Prefers Python, based in Pune" |
+| Episodic | Past experiences and how they went | "Last time this refund failed because..." |
+| Procedural | Rules and learned how-tos | Updated instructions the agent follows |
+- **Write** memories in the hot path (a `save_memory` tool) or in the background after a session. **Read** by relevance and recency (profile + top-k search).
+- **Manage**: trim, summarise and clear old tool output; let users **view and delete**; guard against **memory poisoning** (a wrong or malicious fact stored forever).
+? How would you add memory to a support assistant? → Keep the thread in a checkpointed state, store customer facts and ticket summaries in a store keyed by user, retrieve the few relevant ones per question, and let the customer delete them.
+! Short-term is the desk, long-term is the filing cabinet.
+
+## State, Checkpoints and Human-in-the-Loop
+- **LangGraph**: a graph of nodes that read and update a **shared typed state**, connected by edges (including conditional ones and cycles). **Reducers** define how updates merge.
+- A **checkpointer** saves state after every step, keyed by a **thread ID**. That gives **resume after a crash**, memory within a conversation, and **time travel** for debugging.
+- **`interrupt()`** pauses the graph to wait for a human, then resumes with their answer. Use approval gates for **irreversible, costly or external** actions.
+- **Long tasks**: run asynchronously with a task ID, make tools **idempotent**, use durable execution (Temporal, Inngest), and push progress and a completion notice.
+? Why does an agent need checkpoints? → To survive failures and restarts, to wait for humans without holding a process, and to replay or debug past steps.
+! Save the game after every move.
+
+## Choosing a Framework
+| Framework | Best for |
+|---|---|
+| LangGraph | Maximum control, durable state, HITL, complex graphs (more code) |
+| CrewAI | Role-based crews and quick multi-agent pipelines |
+| OpenAI Agents SDK | Agents, handoffs, guardrails and tracing with OpenAI models |
+| Claude Agent SDK | The Claude Code harness as a library: tools, MCP, subagents |
+| AutoGen / Microsoft Agent Framework | Conversational multi-agent; AutoGen is in maintenance, with Microsoft Agent Framework as its successor |
+| LlamaIndex Workflows | Event-driven pipelines with first-class RAG |
+- **Plain code plus tool calling** is often enough for one agent with a few tools. Frameworks pay off for persistence, HITL, observability and multi-agent flows.
+! Start without a framework. Add one when you need state or orchestration.
+
+### Safety and Production
+
+## Threat Model and the Lethal Trifecta
+> An agent that reads untrusted content and can act is a **confused deputy** waiting to happen. The **lethal trifecta**: **private data access + exposure to untrusted content + ability to communicate externally**. Together they allow data theft via prompt injection. **Remove at least one leg.**
+- Example: an email assistant (private mail) reads a message containing hidden instructions (untrusted content) and is told to forward your inbox (external communication).
+? Why can't prompt injection be fixed with a better system prompt? → Instructions and data are the same kind of token to the model; it cannot reliably separate them. Defences must be architectural: permissions, isolation, approvals.
+? How do you secure an agent that can read email and send messages? → Break the trifecta: read-only by default, send only to the verified user, human approval for outbound actions, content from emails treated as data with no tool access in that context.
+! If it can read secrets, read the internet and write out, it can leak.
+
+## Guardrails, Approval and Sandboxing
+- **Input checks**: abuse, injection patterns, PII. **Output checks**: schema, PII, policy, groundedness.
+- **Action checks**: allow-lists, argument validation, spending limits **in code**, permissions of the **acting user**, not the agent's own super-power.
+- **Human approval** for irreversible, costly or external actions (send, pay, delete, deploy).
+- **Sandbox code execution**: container or micro-VM, no network by default, CPU, memory and time limits, a throw-away filesystem, no secrets.
+- **Budgets and kill switch**: caps on steps, tokens, dollars and time; loop detection; a way to stop everything.
+? How do you sandbox code execution for an agent? → Run it in an isolated container or micro-VM with no network or secrets, strict resource limits and a disposable filesystem, and pass results back as plain data.
+! Assume the agent will be tricked once; limit the damage.
+
+## Cost and Latency Control
+- Cost grows **faster than steps**: every step resends the growing history, so total input tokens rise roughly with the **square** of the step count.
+- **Levers**: prompt caching, **compaction** of old steps, small models for routine steps, step and dollar budgets, parallel tool calls, fewer and better tools.
+- **Latency**: stream progress, run independent calls in parallel, make long jobs asynchronous.
+- Track **cost per successful task**, not cost per call.
+? Why do agent costs grow faster than the number of steps? → Each step re-sends everything so far, including earlier tool results, so input tokens accumulate quadratically.
+! Context is the meter, and it only runs up.
 
 ## Evaluating Agents
-- **Outcome**: check the final state (row exists, tests pass). **Trajectory**: right tools, steps, no loops.
-- **pass@k** (any of k succeeds) vs **pass^k** (all k succeed = reliability).
-- Simulated users for conversations. Trace every run (LangSmith, Langfuse, Phoenix, OTel).
+- **Outcome**: check the **final state** (row created, tests pass, correct answer). **Trajectory**: right tools, sensible steps, no loops or unsafe calls.
+- **pass@k**: at least one of k tries succeeds (capability). **pass^k**: all k succeed (**reliability**), the one that matters for production.
+- Use **simulated users** for conversational agents and **LLM judges** calibrated on human labels.
+- **Trace everything** (LangSmith, Langfuse, Phoenix, OpenTelemetry) and turn each production failure into a test case.
+- Metrics: success rate, cost and latency per success, steps per task, tool error rate, escalation rate, guardrail trips.
+! Test the path and the destination.
 
-## When Not to Use an Agent
-- Known steps → workflow. Tight latency or high volume → a single call. No verifiable success → no autonomy. No good tools → no agent.
+## Common Failure Modes
+- **Loops** and repeated identical calls. **Wrong tool** or wrong arguments. **Premature "done"**. **Context overflow** and forgetting earlier instructions.
+- **Error cascades**: one bad step poisons the rest. **Over-delegation** in multi-agent systems. **Runaway cost**.
+- Mitigate with step caps, loop detection, validation, checkpoints and compaction, clearer tools, and human escalation.
+! Every failure mode has a budget or a check as its cure.
+
+### Agentic Coding Tools
+
+## How Agentic Coding Tools Work
+> A coding **assistant** suggests code you apply. An agentic coding tool like **Claude Code** is given a goal and works in a loop: **gather context** (search and read files) → **act** (edit files, run commands, call MCP tools) → **verify** (run tests, type checks, the app) → repeat. You stay in control: approve actions, interrupt, review diffs.
+- **Extension points**: a committed project instructions file (`CLAUDE.md`), **skills and slash commands**, **subagents**, **hooks** (shell commands on events: format, lint, block), **MCP servers**, plugins, and shared permission rules.
+- **Headless mode** (`claude -p`) runs it in scripts and CI with an allow-list of tools and structured output.
+? What makes it "agentic" rather than autocomplete? → It pursues a goal over many steps: explores, edits, runs commands, observes results and iterates, instead of only suggesting text.
+! Gather, act, verify, repeat.
+
+## Writing a Good Prompt for a Coding Agent
+- **Specification**: what and **why**, scope (which module), examples.
+- **Invariants**: what must **not** change (public API, schema, response format, existing tests still pass).
+- **Constraints**: language and library versions, "no new dependencies", off-limits folders.
+- **Acceptance criteria** and a **verification method**: the exact commands that prove it works. Letting the agent check its own work is the biggest single improvement.
+- **Pointers**: files to read, a similar implementation to copy, the failing stack trace.
+? Why ask for a plan before code? → A reviewed plan catches wrong assumptions cheaply, before the agent edits many files.
+! Say what, what not, and how to prove it.
+
+### Worked Design
+
+## Design: A Customer-Support Agent
+> **Say it:** a **tool-using agent with tight permissions**, grounded in the knowledge base, with human approval for risky actions and evaluation on scripted conversations.
+- **Scope**: answer from the KB, look up orders, issue refunds up to a small limit, escalate everything else.
+- **Layers**: chat UI → input guardrails → agent loop (planner model plus a small router) → tools → output guardrails (PII, policy) → streamed reply.
+- **Tools**: `search_kb` (hybrid RAG with ACLs), `get_order` (read-only, scoped to the signed-in customer), `issue_refund` (limit in **code**, approval above it), `create_ticket`.
+- **Memory**: thread checkpoints, a customer profile store, summaries of past tickets.
+- **Evaluation**: 200 scripted conversations with simulated users, graded on resolution, correct tool use, policy compliance and tone; online judge sampling and CSAT.
+- **Operations**: traces, cost per resolved conversation, escalation rate, a kill switch for refunds.
+? How do you run an agent task that takes an hour? → Make it asynchronous: return a task ID, checkpoint after each step on a durable engine, keep tools idempotent, handle approvals as interrupts, and notify on completion.
+! Narrow tools, limits in code, humans for risk, evals for everything.

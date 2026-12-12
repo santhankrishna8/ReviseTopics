@@ -1,77 +1,236 @@
-# 01 | ML Basics & Metrics Cheat Sheet | The classic ML essentials and every evaluation formula on one page. | ML on one page
+# 01 | ML Basics & Metrics Cheat Sheet | The classic machine-learning ideas an AI engineer must explain simply: overfitting, bias-variance, regression, trees and boosting, gradient descent, neural nets, and every evaluation metric with a worked example. | ML basics
 
-### Foundations
+### Core Ideas
 
 ## Types of Learning
-- **Supervised**: regression (numbers), classification (classes). **Unsupervised**: clustering, dimensionality reduction.
-- **Self-supervised**: labels from the data (LLM pre-training). **RL**: actions + rewards (RLHF).
+> **Supervised** learning learns from labelled examples. **Unsupervised** finds structure without labels. **Reinforcement** learns from rewards for actions. **Self-supervised** makes its own labels from the data.
+| Type | Learns from | Examples |
+|---|---|---|
+| Supervised | Inputs with correct answers | Regression (a number), classification (a class) |
+| Unsupervised | Inputs only | Clustering, dimensionality reduction, anomaly detection |
+| Self-supervised | Labels created from the data itself | LLM pre-training (predict the next token) |
+| Reinforcement | Rewards after actions | Game agents, RLHF for LLMs |
+? Supervised vs unsupervised vs reinforcement? → Supervised has labels, unsupervised has none and finds patterns, reinforcement learns by trial and reward.
+! Labels, no labels, or rewards.
 
-## Fit Diagnosis
+## The ML Workflow
+> Frame the problem, get the data, split it, build a **simple baseline**, train, evaluate on held-out data, deploy and **monitor**. Most of the work is data, not models.
+- **Frame**: what do we predict, what does a wrong answer cost, what metric matters?
+- **Data**: clean, explore, split **before** looking at the test set, build features inside a **pipeline** to avoid leakage.
+- **Baseline first** (predict the mean, majority class, or a simple model). A complex model must beat it to earn its keep.
+- **After launch**: watch for **drift** (inputs or relationships change) and retrain.
+? What do you do before training any model? → Define the metric and baseline, split the data properly, and inspect the data for leakage and imbalance.
+! A fancy model on bad data is a fancy mistake.
+
+## Overfitting and Underfitting
+> **Overfitting**: the model memorises the training data, including noise, so it does great on training and badly on new data. **Underfitting**: the model is too simple to capture the pattern, so it does badly on both.
 ```text
-train ↓↓  val ↑     overfit (variance)  → more data, simpler model, L1/L2, dropout, early stop
-train ↑   val ↑     underfit (bias)     → more features, more capacity, less regularisation
-train ↓   val ↓     good fit
-error = bias² + variance + noise
+train error LOW,  validation HIGH   overfit (high variance)   → more data, simpler model, regularise, dropout, early stop
+train error HIGH, validation HIGH   underfit (high bias)      → more features, bigger model, less regularisation, train longer
+train LOW,  validation LOW          good fit
 ```
+? Your model has 98% training accuracy and 70% validation accuracy. What is happening? → Overfitting. Get more data, simplify the model, add regularisation, use cross-validation and early stopping, and check for leakage in the other direction too.
+! Training score is a lie. Validation score is the truth.
 
-## Splits & Leakage
-- Train / validation / test (80/10/10). Stratify classes. Time series: past → future, no shuffle.
-- k-fold CV for small data. Fit scalers and encoders on **training data only** (pipelines).
-! A suspiciously great score usually means leakage.
+## Bias-Variance Trade-off
+> **Bias** is error from wrong assumptions (too simple). **Variance** is error from being too sensitive to the training sample (too flexible). Reducing one often raises the other.
+```text
+expected error = bias² + variance + irreducible noise
+simple model → high bias, low variance      complex model → low bias, high variance
+```
+- The goal is the **sweet spot** where validation error is lowest. More data lowers variance; richer models lower bias.
+? Explain the bias-variance trade-off. → A model too simple misses the pattern (bias). A model too flexible chases noise (variance). Choose the complexity that minimises error on unseen data.
+! Underfit is "too stiff", overfit is "too wobbly".
+
+## Train, Validation and Test; Cross-Validation
+> **Train** fits the model, **validation** tunes choices, **test** is touched **once** at the end for an honest estimate. **k-fold cross-validation** rotates the validation fold to use small data well.
+- Typical split 70/15/15 or 80/10/10. **Stratify** to keep class ratios. **Time series: split by time** (past to future), never shuffle.
+- **Data leakage**: information from the test set or the future leaks into training (scaling on the full dataset, target-derived features, duplicates). A suspiciously great score usually means leakage.
+- Fit scalers, encoders and imputers **on the training data only** (use a pipeline).
+? Why train, validation and test splits? → Tuning on the test set overfits to it. A separate validation set makes model choices, so the test set stays an unbiased final check.
+! The test set is a sealed envelope.
 
 ## Regularisation
-- **L2 Ridge** λΣw²: shrinks weights. **L1 Lasso** λΣ|w|: zeros some weights (feature selection). **Elastic Net**: both.
+> **Regularisation** adds a penalty for complexity so the model cannot overfit as easily.
+- **L2 (Ridge)** adds λΣw²: shrinks weights smoothly. **L1 (Lasso)** adds λΣ|w|: pushes some weights to exactly zero (**feature selection**). **Elastic Net** mixes both.
+- Others: **dropout** (randomly switch off neurons in training), **early stopping**, **data augmentation**, **smaller model**, **weight decay**.
+- Bigger λ means a simpler model. Tune it with cross-validation.
+? L1 vs L2? → L1 gives sparse models by zeroing weights; L2 keeps all weights small. Use L1 when you want feature selection, L2 as the general default.
+! A penalty for being too clever.
+
+## Parameters vs Hyperparameters
+- **Parameters** are learned from data (weights, biases). **Hyperparameters** are set by you before training (learning rate, tree depth, λ, number of layers).
+- Tune with **grid search** (exhaustive), **random search** (usually better per unit time), or **Bayesian optimisation**, always scored on validation or cross-validation, never on the test set.
+! The model learns parameters; you choose hyperparameters.
 
 ### Models
 
 ## Linear Regression
+> **Linear regression** predicts a number as a **weighted sum of inputs** plus a bias: ŷ = w·x + b. It finds the weights that minimise the **mean squared error**.
 ```text
-ŷ = Xw + b        loss = MSE = (1/n)Σ(y − ŷ)²
-OLS: w = (XᵀX)⁻¹Xᵀy       GD: w ← w − η·∇MSE
-assumptions LINE: Linear, Independent errors, Normal residuals, Equal variance; check VIF
+loss = MSE = (1/n) Σ (y − ŷ)²          closed form (OLS): w = (XᵀX)⁻¹ Xᵀ y          or gradient descent
+assumptions (LINE): Linear relationship · Independent errors · Normal residuals · Equal variance
 ```
+- Why MSE: it comes from assuming Gaussian noise (maximum likelihood), and it is smooth and easy to optimise. It punishes big errors heavily.
+- **Multicollinearity** (inputs strongly correlated) makes coefficients unstable: check **VIF**, drop or combine features, or use Ridge.
+? What is multicollinearity and why does it matter? → Correlated features make the model unable to split credit between them, so coefficients swing wildly even though predictions stay fine. It hurts interpretation.
+! A line through the points that minimises squared misses.
 
 ## Logistic Regression
+> **Logistic regression** is for **classification**. It computes a weighted sum, squashes it to a probability with the **sigmoid**, and predicts the class by a **threshold**.
 ```text
-p = σ(w·x + b) = 1 / (1 + e^−z)
-log loss = −[y·log p + (1−y)·log(1−p)]
-e^w = odds ratio per unit of x; threshold tuned to cost (not always 0.5)
+p = σ(w·x + b) = 1 / (1 + e^−z)            loss = log loss = −[ y·log p + (1 − y)·log(1 − p) ]
+e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feature
 ```
+- Despite the name, it is a **classifier**. The decision boundary is linear. Default threshold 0.5, but **tune it to the cost of errors**.
+? How do you interpret a logistic regression coefficient? → Each +1 in the feature changes the log-odds by the coefficient; e raised to the coefficient is the odds ratio.
+! Linear score → sigmoid → probability.
 
-## Algorithms in One Line
-- k-NN (neighbours) · tree (if-else splits) · **random forest** (bagging) · **XGBoost / LightGBM** (boosting, tabular king) · SVM (max margin) · Naive Bayes · k-means · neural nets.
+## Decision Trees, Bagging and Boosting
+> A **decision tree** asks a series of if-else questions on features, splitting where it best separates the classes (Gini or entropy). Alone it **overfits**, so we combine many trees.
+| Method | How | Reduces | Examples |
+|---|---|---|---|
+| Single tree | One set of splits | - (overfits) | CART |
+| **Bagging** | Many trees on random samples, **averaged** in parallel | Variance | Random Forest |
+| **Boosting** | Trees built **one after another**, each fixing the previous errors | Bias (and variance with care) | XGBoost, LightGBM, CatBoost |
+- On **tabular data**, gradient-boosted trees are usually the strongest baseline. Trees need no feature scaling and handle non-linear relationships.
+? Bagging vs boosting? → Bagging trains independent models in parallel and averages them to cut variance. Boosting trains models sequentially, each correcting the last, to cut bias.
+! Random forest = a crowd. Boosting = a student fixing mistakes round after round.
+
+## Other Models in a Line
+| Model | Idea | Watch out |
+|---|---|---|
+| k-NN | Predict from the k closest examples | Slow at scale, needs scaling |
+| SVM | Find the maximum-margin boundary (kernels for curves) | Slow on huge data |
+| Naive Bayes | Bayes' rule assuming independent features | Fast text baseline, crude independence |
+| Neural networks | Stacked layers learn features | Need data, compute and tuning |
+! Know one sentence on each; go deep on trees and linear models.
+
+## Clustering and Dimensionality Reduction
+- **k-means** groups points around k centres, alternating assign and update. Pick **k** with the elbow or **silhouette** score. Sensitive to scale and initialisation (use k-means++), assumes round clusters. **DBSCAN** finds arbitrary shapes and noise using density.
+- **PCA** projects data onto the few directions of **maximum variance** (principal components) to compress features or visualise. Scale first. It is linear and unsupervised; **t-SNE / UMAP** are for visualisation.
+- **Curse of dimensionality**: in many dimensions, distances blur and data gets sparse, so models need far more data.
+? k-means vs DBSCAN? → k-means needs k and finds round clusters. DBSCAN needs no k, finds irregular shapes and flags outliers, but needs density parameters.
+! Group by closeness, compress by variance.
+
+### How Models Train
+
+## Gradient Descent
+> **Gradient descent** trains a model by repeatedly nudging the weights **against the gradient** of the loss: w ← w − η·∇L. The **learning rate η** sets the step size.
+- **Batch** uses all data per step (slow, smooth), **stochastic (SGD)** uses one example (noisy), **mini-batch** uses a small batch (the standard).
+- Learning rate too big: the loss bounces or diverges. Too small: painfully slow or stuck. Use a **schedule** or an adaptive optimiser.
+? Why mini-batches? → They are fast, fit in memory, and the noise helps escape poor spots, while still giving a good gradient estimate.
+! Walk downhill in the fog, one step at a time.
+
+## Loss Functions
+| Task | Loss | Why |
+|---|---|---|
+| Regression | MSE (outliers hurt more), MAE (robust), Huber (blend) | Measures numeric error |
+| Binary classification | Binary cross-entropy (log loss) | Punishes confident wrong probabilities |
+| Multiclass | Categorical cross-entropy with softmax | Compares predicted distribution with the true class |
+| LLM pre-training | Cross-entropy on the next token | Perplexity is its exponent |
+? MAE vs RMSE: when do you prefer each? → MAE when outliers should not dominate and you want a typical error in original units. RMSE when large errors are especially costly.
+! The loss is the score the model is trying to minimise.
+
+## Neural Networks in 60 Seconds
+> A **neural network** is layers of simple units: each computes a weighted sum, then a **non-linear activation**. Stacked layers learn increasingly abstract features. **Backpropagation** uses the chain rule to compute how each weight affects the loss, and gradient descent updates them.
+- **Activations**: **ReLU** (max(0, x), default, avoids vanishing gradients), **sigmoid** (0 to 1, binary output), **tanh**, **softmax** (turns scores into a probability distribution over classes).
+- Without a non-linear activation, any number of layers collapses into one linear function.
+- **Vanishing gradients** (sigmoid/tanh saturate in deep nets) are tamed by ReLU, **residual connections** and normalisation.
+? Why do we need activation functions? → Without them a stack of layers is just one linear transformation. Non-linearity lets the network model complex relationships.
+! Weighted sum, non-linearity, repeat, learn by backprop.
+
+## Optimisers and Training Tricks
+- **Adam** combines **momentum** (smooth the direction) with **adaptive per-parameter learning rates** (RMSprop). The usual default. **AdamW** adds decoupled weight decay (used for transformers).
+- **Batch/Layer normalisation** stabilises activations. **Dropout** randomly zeroes units while training. **Early stopping** stops when validation loss rises.
+- **Learning-rate warm-up and decay**, **gradient clipping** (stop exploding gradients), **mixed precision** for speed.
+? What does Adam do? → It adapts each weight's step size using running averages of its gradient and squared gradient, plus momentum, so training is faster and less sensitive to the learning rate.
+! Adam: momentum plus a custom step size per weight.
+
+## Feature Engineering and Scaling
+- **Scale** numeric features (standardise or min-max) for distance-based and gradient-based models (k-NN, SVM, linear, neural nets). **Trees do not need it.**
+- **Encode** categories: one-hot for few values, target or frequency encoding for many (careful about leakage), embeddings for very many.
+- **Handle missing values** (impute, add an "is missing" flag) and **outliers**. Create useful features (ratios, time since, counts).
+- **Target leakage**: a feature that contains the answer or only exists after the outcome. Remove it.
+! Garbage features, garbage model.
+
+## Handling Imbalanced Data
+- Accuracy lies (99% "no fraud" is useless). Use **precision, recall, F1, PR-AUC**.
+- **Fixes**: **class weights** or cost-sensitive loss, **resampling** (oversample the minority, SMOTE, or undersample), collecting more minority data, and **tuning the decision threshold**.
+- Resample **only the training data**, never validation or test.
+? Why is accuracy misleading on imbalanced data? → A model that always predicts the majority class scores high accuracy while catching none of the cases you care about.
+! Count the rare class, not the overall hits.
 
 ### Metrics
 
 ## Regression Metrics
+| Metric | Meaning | Note |
+|---|---|---|
+| MAE | Average absolute error | Same units, robust to outliers |
+| MSE | Average squared error | Punishes big errors, units squared |
+| RMSE | √MSE | Same units; RMSE much larger than MAE means a few big misses |
+| R² | 1 − SS_res / SS_tot (share of variance explained) | Can be **negative** (worse than predicting the mean) |
+| Adjusted R² | R² penalised for extra features | Compare models with different feature counts |
+| MAPE | Average percentage error | Breaks near zero; use WAPE |
+? Can R² be negative? → Yes, on held-out data when the model is worse than simply predicting the mean.
+! Pick the error that matches how the business feels pain.
+
+## Confusion Matrix, Precision, Recall, F1
 ```text
-MAE  = mean|y − ŷ|            units, robust
-MSE  = mean(y − ŷ)²           punishes big errors
-RMSE = √MSE                   units; RMSE ≫ MAE → a few big misses
-R²   = 1 − SS_res/SS_tot      variance explained; < 0 = worse than the mean
-adj R² penalises extra features   MAPE breaks near 0 → use WAPE
+              predicted +    predicted −
+actual +         TP              FN
+actual −         FP              TN
+
+Precision   = TP / (TP + FP)     "of my positive calls, how many were right?"
+Recall      = TP / (TP + FN)     "of all real positives, how many did I find?"  (sensitivity)
+Specificity = TN / (TN + FP)     F1 = 2PR / (P + R)     Accuracy = (TP + TN) / all     FPR = FP / (FP + TN)
 ```
+- **F1** is the harmonic mean of precision and recall: it is low if either is low. **F-beta** weights recall more (F2) or precision more (F0.5).
+? Precision vs recall? → Precision is about the quality of positive predictions (few false alarms). Recall is about coverage of real positives (few misses).
+! Precision = how clean. Recall = how complete.
 
-## Confusion Matrix
-```text
-              pred +   pred −
-actual +      TP       FN
-actual −      FP       TN
-Precision = TP/(TP+FP)   Recall = TP/(TP+FN)   Specificity = TN/(TN+FP)
-F1 = 2PR/(P+R)           Accuracy = (TP+TN)/all   FPR = FP/(FP+TN)
-```
+## Thresholds and ROC vs PR
+- A classifier outputs a probability; the **threshold** converts it to a class. Lower it: more recall, less precision. Raise it: the opposite.
+- **ROC-AUC**: how well the model **ranks** positives above negatives across all thresholds (TPR vs FPR). **PR-AUC**: precision against recall; **better for rare positives**, since ROC can look great when negatives are huge.
+- Pick the operating threshold from the **business cost** of FP vs FN, not 0.5 by default.
+? ROC-AUC vs PR-AUC? → ROC-AUC is fine for balanced data and ranking quality. PR-AUC is more informative when positives are rare because it ignores true negatives.
+! The threshold is a business decision.
 
-## Which Classification Metric
-- False alarms costly → **precision**. Misses costly → **recall** (F2).
-- Imbalanced → **F1, PR-AUC**, not accuracy. Ranking quality across thresholds → **ROC-AUC**.
-- Probabilities used directly → **log loss**, calibration (Brier, reliability plot).
-- Multiclass → **macro-F1** (rare classes count) + a per-class report.
+## Which Metric to Choose
+| Situation | Metric |
+|---|---|
+| Cancer screening, fraud, safety (misses are costly) | **Recall** (maybe F2) |
+| Spam filter, content moderation (false alarms are costly) | **Precision** |
+| Imbalanced data, one score | **F1 or PR-AUC** |
+| Ranking quality, any threshold | ROC-AUC |
+| Probabilities used directly (risk, bidding) | **Log loss**, calibration (Brier, reliability curve) |
+| Multiclass with rare classes | **Macro-F1** plus a per-class report |
+| Search or retrieval ranking | Recall@k, MRR, nDCG |
+? For cancer screening, which metric do you optimise? → Recall (catch every case), while keeping precision acceptable so follow-up testing is manageable.
+! Ask what a mistake costs, then choose the metric.
 
-## Ranking Metrics (retrieval)
-- Precision@k, Recall@k, **MRR** = mean 1/rank of the first hit, **nDCG** = DCG/IDCG with log2 discount, MAP.
+## Calibration and Multiclass Averaging
+- A model is **calibrated** if "70% confident" is right about 70% of the time. Check with a **reliability diagram** and **Brier score**; fix with Platt or isotonic scaling. It matters when you use probabilities, not just ranks.
+- **Macro** average: compute the metric per class, then average (rare classes count equally). **Micro**: pool all decisions (dominated by big classes). **Weighted**: macro weighted by class size.
+! Confident is not the same as correct.
 
 ## Worked Example
 ```text
-TP 40, FP 20, FN 10, TN 930
-P = 0.67   R = 0.80   F1 ≈ 0.73   Acc = 0.97 (the "always negative" model gets 0.95!)
+TP = 40   FP = 20   FN = 10   TN = 930      (1,000 cases, 50 real positives)
+Precision = 40 / 60  = 0.67        Recall = 40 / 50 = 0.80
+F1 = 2 × 0.67 × 0.80 / (0.67 + 0.80) ≈ 0.73
+Accuracy = (40 + 930) / 1000 = 0.97     but "always predict negative" already scores 0.95
 ```
+? Compute precision, recall and F1 for TP = 40, FP = 20, FN = 10. → Precision 0.67, recall 0.80, F1 about 0.73.
+! 97% accuracy looked great and told us almost nothing.
+
+### Connecting to LLM Work
+
+## Where This Shows Up in LLM and AI Engineering
+- **Cross-entropy and softmax** are how LLMs train and produce token probabilities. **Perplexity** = exp(cross-entropy), lower is better.
+- **Embeddings** are learned feature vectors; **cosine similarity** compares them. Vector search is nearest-neighbour search.
+- **Precision, recall, F1** grade classification, extraction and tagging tasks. **Recall@k, MRR, nDCG** grade retrieval.
+- **Overfitting, validation sets and leakage** apply to fine-tuning and evals: never test on what you trained on.
+- **Regularisation and LoRA**: low-rank adapters limit how much a model can change, a form of regularisation.
+- **Gradient descent and Adam** train every neural model, LLMs included.
+! Classic ML is the vocabulary that LLM work is spoken in.
