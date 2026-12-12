@@ -52,6 +52,7 @@ const next = counter(); next(); next();   // 1, 2
 ! Closure = function + the scope it was born in.
 
 ## Hoisting, Scope Chain
+> **Hoisting** is the engine registering declarations before running code. **Scope chain** is how a variable is looked up: current scope, then outward until global.
 - Function declarations hoist fully; `var` hoists as `undefined`; `let/const/class` hoist into the TDZ.
 - Lookup walks inner scope to outer to global; the first match wins (shadowing).
 ! Declare before use and you never need to think about hoisting.
@@ -69,6 +70,7 @@ Object.getPrototypeOf(new Dog("d")) === Dog.prototype;   // true
 ### Modern JS
 
 ## Destructuring, Spread, Rest
+> **Destructuring** unpacks values into variables, **spread** (`...x`) expands, **rest** (`...x` in parameters or patterns) collects. Same dots, opposite direction.
 ```js
 const { a, b: { c = 5 } = {}, ...others } = obj;     const [x, , y = 2, ...tail] = arr;
 const merged = { ...base, ...patch };   const copy = [...arr, 4];   function f(...args) {}
@@ -78,6 +80,7 @@ const x2 = obj?.user?.name ?? "anon";                 // optional chaining + nul
 ! Spread copies one level deep only.
 
 ## Array Methods
+> Know which methods **return a new array** (`map`, `filter`, `slice`, `concat`) and which **mutate** (`push`, `splice`, `sort`, `reverse`). `reduce` can express all of them.
 ```js
 [1,2,3].map(x => x * 2);          // [2,4,6]      .filter(x => x > 1)   .find(x => x > 1)
 [1,2,3].reduce((s, x) => s + x, 0);  // 6          .some()  .every()  .includes()  .flatMap()
@@ -88,6 +91,7 @@ Object.entries(o).map(([k, v]) => `${k}=${v}`);     Object.fromEntries(pairs);
 ! `[10,9,1].sort()` gives `[1,10,9]`; always pass a comparator.
 
 ## Shallow vs Deep Copy
+> A **shallow** copy copies the top level only, nested objects are still shared. A **deep** copy duplicates everything: use `structuredClone`.
 ```js
 const a = { n: { v: 1 } };
 const s = { ...a };  s.n.v = 2;        // a.n.v is 2 as well (shared)
@@ -97,6 +101,7 @@ const d = structuredClone(a);          // deep copy (no functions)
 ! `JSON.parse(JSON.stringify(x))` drops functions, `undefined` and dates; use `structuredClone`.
 
 ## ES Modules
+> ES modules give each file its own scope with explicit `import` / `export`. They are strict, deferred, loaded once and statically analysable (tree-shaking).
 - `export const x`, `export default fn`; `import { x } from './a.js'`, `import fn from './a.js'`, dynamic `await import('./a.js')`.
 - Modules are singletons, strict mode, and live bindings. CommonJS: `require` / `module.exports`.
 ? What is `this` at the top level of an ES module? → `undefined`. In a classic browser script it is `window`.
@@ -117,6 +122,7 @@ console.log(4);                      // 1 4 3 2
 ! Sync code, then all microtasks, then the next timer.
 
 ## Promises & async/await
+> A **Promise** is a value that arrives later. `async/await` is syntax over promises that makes asynchronous code read top to bottom.
 ```js
 const [a, b] = await Promise.all([fetchA(), fetchB()]);   // parallel, fails fast
 const r = await Promise.allSettled(list);                 // never rejects
@@ -128,6 +134,7 @@ try { await risky(); } catch (e) { handle(e); } finally { cleanup(); }
 ! Forgetting `await` gives you a Promise, not the value.
 
 ## Debounce & Throttle
+> **Debounce** waits until the calls stop (search box). **Throttle** lets one call through per interval (scroll, resize).
 ```js
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 ```
@@ -136,6 +143,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 ! Debounce = wait for quiet; throttle = steady drip.
 
 ## Fetch & Errors
+> `fetch` rejects **only on network failure**. An HTTP 404 or 500 still resolves, so you must check `res.ok` yourself.
 ```js
 const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
 if (!res.ok) throw new Error(res.status);       // fetch only rejects on network errors
@@ -144,6 +152,7 @@ const data = await res.json();
 ! HTTP 404 and 500 do not reject; check `res.ok`.
 
 ## Common Output Puzzles
+> Output puzzles test the same few rules: coercion, hoisting, `this`, closures in loops and event-loop order.
 ```js
 console.log([] == false);        // true      console.log([1,2] + [3]);   // "1,23"
 console.log(typeof NaN);         // "number"  console.log(+"");           // 0
@@ -155,6 +164,7 @@ const o = { a: 1 }; Object.freeze(o); o.a = 2;   // silently ignored (error in s
 ### Browser & Storage
 
 ## DOM & Events
+> The **DOM** is the live tree of the page. Events **bubble** up from the target, so one listener on a parent can handle many children (**delegation**).
 ```js
 const el = document.querySelector("#list");   el.textContent = "x";   el.classList.toggle("on");
 el.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); });
@@ -164,6 +174,7 @@ list.addEventListener("click", e => { const li = e.target.closest("li"); if (li)
 ! Delegate to the parent for dynamic lists.
 
 ## Web Storage & Cookies
+> Three ways to keep data in the browser: **localStorage/sessionStorage** (JS only, synchronous), **cookies** (sent to the server), **IndexedDB** (large structured data).
 - **localStorage:** persistent, ~5 MB, strings, sync. **sessionStorage:** per tab. **Cookies:** sent with every request; use `HttpOnly; Secure; SameSite=Lax` for auth. **IndexedDB:** large structured async storage. **Cache API:** request/response cache for service workers.
 ```js
 localStorage.setItem("k", JSON.stringify(obj));   JSON.parse(localStorage.getItem("k") ?? "null");
@@ -171,12 +182,14 @@ localStorage.setItem("k", JSON.stringify(obj));   JSON.parse(localStorage.getIte
 ! Never keep tokens in localStorage if XSS is a concern; prefer HttpOnly cookies.
 
 ## Workers
+> JavaScript is single-threaded; **workers** are how you get real parallelism or offline behaviour without blocking the page.
 - **Web Worker:** a background thread (no DOM) via `postMessage`, for heavy computation. **Service Worker:** a network proxy for offline, caching, push. **SharedWorker** shares between tabs.
 ? Web Worker vs Service Worker? → A Web Worker runs heavy computation off the main thread for a page. A Service Worker is a network proxy with its own lifecycle, enabling offline caching, push and background sync, and lives beyond a single page.
 ? Can a Web Worker access the DOM? → No. It communicates with the page via postMessage, and the page updates the DOM.
 ! Heavy CPU work goes to a worker so the UI stays smooth.
 
 ## AbortController, Observers & Other APIs
+> Modern browser APIs that remove boilerplate: **AbortController** to cancel, **IntersectionObserver** for visibility, **ResizeObserver** for size, **MutationObserver** for DOM changes.
 ```js
 const c = new AbortController();  fetch(url, { signal: c.signal });  c.abort();       // cancel requests
 new IntersectionObserver(([e]) => e.isIntersecting && load()).observe(el);           // lazy load, infinite scroll
@@ -187,6 +200,7 @@ new IntersectionObserver(([e]) => e.isIntersecting && load()).observe(el);      
 ### More Language
 
 ## Iterators, Generators & Tagged Templates
+> An **iterator** hands out values one at a time, a **generator** (`function*`) writes one with `yield`, and a **tagged template** lets a function process a template string.
 ```js
 function* count(n) { for (let i = 0; i < n; i++) yield i; }       [...count(3)]   // [0,1,2]
 const it = { *[Symbol.iterator]() { yield 1; yield 2; } };       for (const x of it) {}
@@ -196,17 +210,20 @@ const tag = (s, ...v) => s.raw.join("|");   tag`a${1}b`;       // tagged templat
 ! A generator pauses at `yield` and resumes on `next()`.
 
 ## Equality, Immutability & Execution Context
+> How JavaScript decides two values are equal, what "immutable" really means and how the engine sets up a context for each function call.
 - `Object.is(NaN, NaN)` is true, `Object.is(0, -0)` is false. `Object.freeze` is shallow; `const` is not immutability.
 - Every function call creates an **execution context** (variable environment, scope chain, `this`); the stack of contexts is the call stack.
 - Pure functions, no side effects, easier to test and memoize.
 ! `freeze` only protects the top level.
 
 ## Memory & Garbage Collection
+> JavaScript frees memory automatically with **mark-and-sweep**; leaks happen when something you no longer need is still **reachable**.
 - **Mark-and-sweep:** anything unreachable from roots is freed. Leaks: forgotten timers, listeners, globals, closures holding big objects, detached DOM nodes. **WeakMap/WeakSet/WeakRef** don't keep keys alive.
 - Find leaks in DevTools: heap snapshots, allocation timeline.
 ! Remove listeners and clear timers on teardown.
 
 ## Implement These (Interview Classics)
+> The functions interviewers ask you to write by hand. Know each in a few lines and explain the edge case.
 ```js
 Function.prototype.myBind = function (ctx, ...a) { const f = this; return (...b) => f.apply(ctx, [...a, ...b]); };
 const promisify = fn => (...a) => new Promise((res, rej) => fn(...a, (e, v) => e ? rej(e) : res(v)));
@@ -217,8 +234,166 @@ function retry(fn, n) { return fn().catch(e => n > 0 ? retry(fn, n - 1) : Promis
 ! Also practise: debounce, throttle, deepClone, Promise.all, curry, event emitter.
 
 ## Node vs Browser, Engine & Parameters
+> Same language, different runtime: the browser gives the DOM and `window`; Node gives files, processes and networking.
 - Browser: DOM, `window`; Node: `fs`, `process`, no DOM; both run V8-style engines. Default and rest parameters, `arguments` (not in arrows), `switch` uses strict equality, `for...of` for values, `for...in` for keys.
 ! `for...in` on arrays is a trap.
+
+### Going Deeper
+
+## Script Loading: defer, async & modules
+> A normal `<script src>` **blocks HTML parsing** while it downloads and runs. `defer` and `async` download in parallel and differ in **when they execute**.
+```html
+<script src="a.js"></script>            <!-- blocks parsing: download, run, then continue -->
+<script src="b.js" defer></script>      <!-- downloads in parallel, runs after parsing, in order -->
+<script src="c.js" async></script>      <!-- downloads in parallel, runs as soon as ready, any order -->
+<script type="module" src="d.js"></script>   <!-- deferred by default, strict, can import -->
+```
+- **`defer`**: runs after the document is parsed and before `DOMContentLoaded`, in document order. Best for app code that needs the DOM.
+- **`async`**: runs the moment it arrives, so order is not guaranteed. Best for independent scripts (analytics, ads).
+- **Modules** are deferred automatically; `async` on a module makes it run as soon as ready.
+- **`DOMContentLoaded`** fires when HTML is parsed; **`load`** fires after images and styles finish too.
+? Where do you put scripts? → In `<head>` with `defer` (parallel download, no blocking), or at the end of `<body>` in old code. Never a blocking script in the head without a reason.
+? What does `defer` do to an inline script? → Nothing: `defer` and `async` apply only to scripts with `src` (inline module scripts are deferred).
+! defer = after parsing, in order; async = when ready, any order.
+
+## Strict Mode
+> **Strict mode** (`"use strict"`) turns silent mistakes into errors and removes unsafe features. **ES modules and class bodies are strict automatically.**
+- Assigning to an undeclared variable throws `ReferenceError` instead of creating a global.
+- In a plain function call `this` is **`undefined`**, not the global object.
+- Writing to read-only properties, deleting non-configurable ones and duplicate parameter names all throw.
+- `with` and octal literals are forbidden; `arguments` no longer aliases the parameters.
+? How do you enable it? → Put `"use strict";` at the top of a script or function. Not needed in modules or classes.
+! Strict = errors instead of silent bugs; modules are already strict.
+
+## Type Coercion, typeof & Numbers
+> JavaScript converts types implicitly. Know the handful of rules and the number quirks, and prefer `===` and explicit conversion.
+- **`+`** concatenates if either side is a string (`"5" + 1 = "51"`); `-`, `*`, `/` convert to numbers (`"5" - 1 = 4`).
+- **Falsy:** `false`, `0`, `-0`, `0n`, `""`, `null`, `undefined`, `NaN`. Everything else (including `[]` and `{}`) is truthy.
+- **`==`** converts; `null == undefined` is true but equals nothing else; `NaN` equals nothing, not even itself (`Number.isNaN`).
+- **`typeof`**: `typeof null === "object"` (a historical bug), `typeof function(){}` is `"function"`, arrays are `"object"` (use `Array.isArray`).
+- **Floating point:** `0.1 + 0.2 === 0.30000000000000004`. Compare with a tolerance, or keep money as **integer cents**. Integers are exact only up to `Number.MAX_SAFE_INTEGER` (2^53 - 1).
+- **BigInt** (`123n`) handles larger integers but cannot be mixed with `Number` (TypeError) and is not supported by `JSON.stringify`.
+- `parseInt("08px")` reads leading digits (`8`); `Number("08px")` is `NaN`. Always pass a radix to `parseInt`.
+? Why is `[] + {}` `"[object Object]"`? → Both operands become primitives (`""` and `"[object Object]"`) and `+` then concatenates strings.
+? How do you compare floats? → `Math.abs(a - b) < Number.EPSILON` for values near 1, or round to a fixed precision, or use integer cents.
+! `+` with a string concatenates; floats are inexact; typeof null is "object".
+
+## Objects Under the Hood: Descriptors, freeze & Proxy
+> Every property has a **descriptor**: `value`, `writable`, `enumerable`, `configurable` (or a getter/setter pair). Freezing and proxies build on that.
+```js
+const o = {};
+Object.defineProperty(o, "id", { value: 7, writable: false, enumerable: true });
+o.id = 9;                                   // ignored (throws in strict mode)
+const user = { first: "Ann", get name() { return this.first + "!"; }, set name(v) { this.first = v; } };
+const p = new Proxy({}, { get: (t, k) => (k in t ? t[k] : `no ${String(k)}`) });   // intercept reads
+```
+- **`Object.freeze`** blocks adding, removing and changing (shallow). **`seal`** blocks add/remove but allows changing values. **`preventExtensions`** only blocks adding.
+- `Object.keys/values/entries` list **own enumerable** properties; `for...in` also walks **inherited** enumerable ones.
+- `Object.create(null)` makes a **prototype-less** dictionary (safe from keys like `__proto__`). `Object.fromEntries` turns pairs into an object.
+- **Proxy + Reflect** intercept operations (`get`, `set`, `has`, `deleteProperty`); this is how Vue 3's reactivity works. Slower than plain objects.
+- **`structuredClone(obj)`** deep-copies (handles dates, maps, cycles) but not functions.
+? Frozen object, can nested objects change? → Yes. `freeze` is shallow, so nested objects stay mutable unless you freeze them recursively.
+! Descriptors control a property; freeze is shallow.
+
+## Higher-Order Functions, Currying & Composition
+> A **higher-order function** takes or returns a function (`map`, `filter`, `setTimeout`, `debounce`). Closures let them remember configuration.
+```js
+const curry = fn => function c(...a) { return a.length >= fn.length ? fn(...a) : (...b) => c(...a, ...b); };
+const add = curry((a, b, c) => a + b + c);   add(1)(2)(3) === add(1, 2)(3);
+const pipe = (...fns) => x => fns.reduce((v, f) => f(v), x);       // left to right
+const slugify = pipe(s => s.trim(), s => s.toLowerCase(), s => s.replace(/\s+/g, "-"));
+const memo = fn => { const m = new Map(); return x => m.has(x) ? m.get(x) : (m.set(x, fn(x)), m.get(x)); };
+```
+- **Pure function:** same input, same output, no side effects: easy to test, cache and parallelise.
+- **Currying** turns `f(a, b, c)` into `f(a)(b)(c)`; **partial application** fixes some arguments up front (`fn.bind(null, a)`).
+- **Memoisation** caches results of pure functions by argument.
+? Currying versus partial application? → Currying always produces a chain of single-argument functions; partial application fixes any number of arguments and returns a function for the rest.
+! Functions are values; closures keep their settings.
+
+## Closures in Practice: IIFE, Module Pattern & Private State
+> A closure keeps variables alive after the outer function returns. That is how JavaScript got **private state** before classes and modules.
+```js
+const counter = (() => {                       // IIFE: runs immediately, creates a private scope
+  let n = 0;                                   // private: not reachable from outside
+  return { inc: () => ++n, value: () => n };
+})();
+class Account { #balance = 0; deposit(x) { this.#balance += x; } }   // modern private field (ES2022)
+```
+- **IIFE** (immediately invoked function expression) avoided global pollution; **ES modules** now do that job.
+- **Module pattern:** IIFE returning a public API; private data lives in the closure.
+- **Pitfalls:** closures in loops with `var` share one variable; closures holding large objects keep them alive (memory leaks).
+- **Intl** formats for locales: `new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(1234.5)`, `Intl.DateTimeFormat`, `Intl.RelativeTimeFormat`.
+? `#private` versus a closure variable? → `#private` is per instance and enforced by the language on a class. A closure variable is private to the function that created it, with no class needed.
+! Closure = function + the variables it remembers.
+
+## Async Patterns: Parallel, Retry, Timeout & Limits
+> The questions are always the same: run things **in parallel or in sequence**, **retry**, **time out** and **limit concurrency**.
+```js
+const [a, b] = await Promise.all([getA(), getB()]);                  // parallel; rejects on the first failure
+for (const id of ids) await save(id);                                // sequential (forEach(async) does NOT wait)
+const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+async function retry(fn, n = 3, ms = 200) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e) { if (i >= n - 1) throw e; await new Promise(r => setTimeout(r, ms * 2 ** i)); }   // backoff
+  }
+}
+async function pool(tasks, limit) {                                  // at most `limit` running at once
+  const out = []; let i = 0;
+  const worker = async () => { while (i < tasks.length) { const k = i++; out[k] = await tasks[k](); } };
+  await Promise.all(Array.from({ length: limit }, worker));
+  return out;
+}
+```
+- **Combinators:** `all` (all or fail fast), `allSettled` (never rejects), `race` (first to settle), `any` (first to fulfil).
+- **`for await...of`** iterates async sources (streams, paginated APIs).
+- **Cancellation:** pass an `AbortSignal` to `fetch`; `race` with a timeout does not stop the work, it only stops waiting.
+? Why does `array.forEach(async x => await f(x))` not wait? → `forEach` ignores the returned promises, so the code after it runs immediately. Use `for...of` with `await`, or `Promise.all(array.map(...))`.
+? `Promise.all` versus `allSettled`? → `all` rejects as soon as one fails; `allSettled` waits for all and returns each outcome, good when partial success is acceptable.
+! all = parallel, for-of = sequential, race = timeout, pool = limit.
+
+## Error Handling in JavaScript
+> `try/catch` handles **synchronous** errors and `await`ed promise failures. Everything else needs `.catch` or a global handler.
+- `finally` **always runs**, even after `return` or `throw`; a `return` inside `finally` overrides the earlier result.
+- A promise rejected **without a handler** triggers `unhandledrejection`; always `await` it or attach `.catch`.
+- `try { fetchData(); } catch {}` does **not** catch a rejection from `fetchData()` unless you `await` it.
+- **Throw `Error` objects** (they have a stack), subclass for domain errors, and keep the original with `new Error("msg", { cause: err })`.
+- Global safety nets: `window.onerror`, `window.addEventListener("unhandledrejection", ...)`; send to monitoring.
+? Does `catch` see errors thrown inside `setTimeout`? → No. The callback runs later, outside the original call stack, so handle errors inside the callback.
+! await it or catch it; never leave a promise dangling.
+
+## Rendering Performance & the Event Loop in the Browser
+> The page is smooth when the main thread stays free. The browser pipeline is **style, layout (reflow), paint, composite**; changing layout is the expensive step.
+- **Layout thrashing:** alternating DOM reads (`offsetHeight`) and writes in a loop forces a layout each time. **Batch reads, then writes.**
+- **Animate `transform` and `opacity`** (compositor only); avoid animating `width`, `top` or `left` (layout).
+- Do visual updates in **`requestAnimationFrame`**; split long tasks (over 50 ms) or move them to a **Web Worker**.
+- **Event delegation** and **passive listeners** (`{ passive: true }` on scroll and touch) reduce overhead.
+- **Lists:** virtualise long lists, lazy-load images and sections with **`IntersectionObserver`**, use `DocumentFragment` for batch inserts.
+- Microtasks (promises) run **before** the next render, so an endless microtask loop starves rendering.
+? Reflow versus repaint? → Reflow (layout) recomputes size and position and may affect other elements; repaint redraws pixels without layout. Reflow is more expensive and always triggers a repaint.
+! Batch DOM reads and writes; animate transform and opacity.
+
+## Inheritance Patterns: Prototypes, Classes, Mixins & Composition
+> JavaScript inherits through the **prototype chain**. `class` is syntax over it. **Mixins** and **composition** avoid deep hierarchies.
+```js
+const canFly = o => ({ ...o, fly() { return `${o.name} flies`; } });          // composition: add behaviour
+Object.assign(Bird.prototype, { swim() { return "paddles"; } });               // mixin onto a class
+const proto = { hello() { return "hi " + this.name; } };  const x = Object.create(proto);   // prototypal
+```
+- Property lookup walks the chain until `null`. `instanceof` checks the prototype chain; `hasOwnProperty`/`Object.hasOwn` checks only own properties.
+- A class has **single inheritance**; share behaviour across unrelated classes with mixins or composition.
+- **Prefer composition** over inheritance: small behaviours combined, rather than fragile base classes.
+? Classical versus prototypal inheritance? → Classical copies blueprints (classes) into instances. Prototypal links objects directly: an object delegates to its prototype at lookup time. `class` in JS is sugar over prototypes.
+! Lookup walks the prototype chain; prefer composition.
+
+## Offline & Storage: Service Workers, IndexedDB & Cache API
+> A **service worker** is a script between the page and the network. With the **Cache API** it enables offline pages and fast repeat loads (PWAs); **IndexedDB** stores large structured data.
+- **Lifecycle:** register, **install** (pre-cache), **activate** (clean old caches), then **fetch** events intercept requests.
+- **Strategies:** cache-first (static assets), network-first (fresh data), **stale-while-revalidate** (serve cached, refresh in background).
+- **IndexedDB:** asynchronous, transactional, stores large objects and files; the right place for offline data. `localStorage` is synchronous (blocks the main thread), string-only, about 5 MB and readable by any script, so never store tokens there if XSS is a concern.
+- Service workers need **HTTPS** and cannot touch the DOM; they communicate via `postMessage`.
+? How does a new service worker version take over? → It installs in the background but waits until old tabs close. `skipWaiting()` and `clients.claim()` force immediate control, at the risk of mixing versions.
+! Service worker = programmable proxy; IndexedDB = big async storage.
 
 ### Must-Know Questions
 

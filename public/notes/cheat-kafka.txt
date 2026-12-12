@@ -9,6 +9,7 @@
 ! Think "durable log you can replay", not "queue".
 
 ## Topic, Partition, Offset, Broker
+> A **topic** is a named stream split into **partitions**. Each partition is an append-only log where every record gets a sequential **offset**. **Brokers** are the servers that store the partitions.
 ```text
 Topic "orders"  = Partition 0: [0][1][2][3]...   Partition 1: [0][1][2]...   Partition 2: [0][1]...
 Each partition = ordered, append-only log; each record has an offset. Brokers host partitions.
@@ -18,6 +19,7 @@ Each partition = ordered, append-only log; each record has an offset. Brokers ho
 ! Same key, same partition, same order.
 
 ## Producer
+> A producer **batches** records, picks a partition (by key hash) and sends them to that partition's **leader**. `acks` decides how much safety you wait for before a send counts as done.
 ```java
 Properties p = new Properties();
 p.put("bootstrap.servers", "localhost:9092");
@@ -33,6 +35,7 @@ try (var prod = new KafkaProducer<String,String>(p)) {
 ! `acks=all` + `enable.idempotence=true` for no-loss, no-duplicate writes.
 
 ## Consumer & Consumer Groups
+> Consumers **pull** records and remember their position as an **offset**. A **consumer group** shares a topic's partitions so each partition is read by exactly one consumer in the group.
 ```java
 props.put("group.id", "billing"); props.put("enable.auto.commit", "false");
 consumer.subscribe(List.of("orders"));
@@ -53,11 +56,13 @@ while (true) {
 ! At-least-once + idempotent handler is the practical default.
 
 ## Retention & Compaction
+> Kafka keeps records for a **time or size window**, whether or not anyone has read them. **Compaction** instead keeps only the **latest record per key**.
 - **Retention** by time/size (`retention.ms`, default 7 days). **Log compaction** keeps the latest record per key (changelog, state).
 - Consumers can **seek/replay** to any offset or timestamp.
 ! Compaction = "latest value per key" forever.
 
 ## Error Handling
+> Retry transient failures with backoff and park poison messages in a **dead-letter topic**, so one bad record never blocks a whole partition.
 - Retry with backoff, then a **dead-letter topic** for poison messages. Use `DefaultErrorHandler` and `DeadLetterPublishingRecoverer` in Spring Kafka.
 - Schema evolution with **Schema Registry** (Avro/Protobuf), keep changes backward compatible.
 ! Never block a partition on one bad record forever.
@@ -65,6 +70,7 @@ while (true) {
 ### Ecosystem & Ops
 
 ## Spring Kafka
+> Spring Kafka wraps the Kafka client: `@KafkaListener` to consume, `KafkaTemplate` to produce, plus ready-made retry, error-handler and dead-letter support.
 ```java
 @KafkaListener(topics = "orders", groupId = "billing")
 public void handle(OrderEvent e) { service.process(e); }
@@ -73,40 +79,48 @@ kafkaTemplate.send("orders", e.id(), e);
 ! `@KafkaListener` + `KafkaTemplate` cover most work.
 
 ## Kafka Streams, Connect, KRaft
+> Three things that come with Kafka: **Streams** (process data in your app), **Connect** (move data in and out of other systems) and **KRaft** (Kafka's own metadata quorum that replaced ZooKeeper).
 - **Streams:** library for stateful stream processing (joins, windows, aggregations). **Connect:** ready-made source/sink connectors (DB CDC with Debezium). **KRaft** replaced ZooKeeper (ZooKeeper removed in Kafka 4.0).
 ! Connect moves data; Streams transforms it.
 
 ## Kafka vs RabbitMQ vs SQS
+> Pick by access pattern: **Kafka** is a replayable log for streams, **RabbitMQ** is a smart router for tasks, **SQS** is a managed simple queue.
 - **Kafka:** log, replay, huge throughput, consumer-tracked offsets, ordering per partition. **RabbitMQ:** smart broker, routing, per-message ack, task queues. **SQS:** managed, simple queues, no replay.
 ! Replay and streaming mean Kafka; simple work queues mean RabbitMQ/SQS.
 
 ## Monitoring
+> Healthy Kafka means consumers keep up and replicas stay in sync. Watch **consumer lag** first, then under-replicated partitions and disk.
 - Watch **consumer lag**, under-replicated partitions, request latency, disk, ISR shrinks. Tools: Kafka UI, Burrow, Prometheus + Grafana.
 ! Lag is the first thing to check.
 
 ### More Kafka
 
 ## Messaging Models & When to Use Kafka
+> Kafka covers both **queue** (consumers in one group split the work) and **pub/sub** (each group gets every record), with the bonus that records can be **replayed**.
 - **Queue** (competing consumers, one reader per message) vs **pub/sub** (every subscriber gets it). Kafka does both: consumers in one group compete, different groups each receive everything. Newer **share groups** add queue-like consumption.
 - Benefits: decoupling, buffering spikes, replay, audit trail. Pitfalls: operational complexity, ordering only per partition, consumer lag, duplicates.
 ! One topic, many groups, each with a full copy.
 
 ## Rebalancing
+> A **rebalance** redistributes partitions among the consumers of a group. It is triggered when members join, leave or look dead, and during it consumers may pause.
 - Triggered by consumers joining/leaving/crashing, partition changes, or slow `poll` (`max.poll.interval.ms`). Eager rebalances stop everyone; **cooperative sticky** assignor and the new KIP-848 protocol move fewer partitions.
 - Reduce pain: **static membership** (`group.instance.id`), quick processing, graceful shutdown.
 ! Slow processing looks like a dead consumer.
 
 ## Choosing the Number of Partitions
+> Partitions set your **maximum consumer parallelism** and write throughput. Choose from target throughput and expected consumers, with some headroom.
 - Partitions = max consumer parallelism and write throughput. Estimate: `max(target throughput / per-partition throughput, number of consumers)`. You can add partitions but not remove them, and adding changes key-to-partition mapping.
 - Too many means more file handles, longer recovery and more rebalance cost.
 ! Over-provision modestly; it's hard to shrink.
 
 ## Operating a Cluster
+> A durable production cluster is **3 brokers across zones**, replication factor 3, `min.insync.replicas=2` and producers using `acks=all`.
 - Run **3+ brokers** across zones, `replication.factor=3`, `min.insync.replicas=2`, disable unclean leader election. Monitor lag, under-replicated partitions, disk. Use **MirrorMaker 2** for cross-cluster copy, rolling restarts for upgrades, quotas to protect brokers.
 - Security: TLS, SASL, ACLs.
 ! RF 3 + min ISR 2 + acks=all is the durable setup.
 
 ## Testing Kafka Code
+> Unit-test the handler logic, then integration-test the real flow against an embedded or Testcontainers broker, including duplicates and poison messages.
 - Unit-test handlers as plain functions. Integration tests with **Testcontainers** (`KafkaContainer`) or `@EmbeddedKafka` in Spring; use `awaitility` for async assertions; test duplicate/redelivery and poison-message paths.
 ```java
 @SpringBootTest @EmbeddedKafka(partitions = 1, topics = "orders")
@@ -115,6 +129,7 @@ class OrderListenerTest { /* send, then await the effect */ }
 ! Test the failure paths, not only the happy path.
 
 ## Local Setup & Common Gotchas
+> Run a one-node KRaft broker in Docker to practise; most first-day problems are listeners, auto-commit or missing keys.
 ```bash
 docker run -d -p 9092:9092 apache/kafka:4.3.1                       # single-node KRaft broker
 kafka-topics.sh --create --topic orders --partitions 3 --bootstrap-server localhost:9092
@@ -123,6 +138,125 @@ kafka-console-consumer.sh --topic orders --from-beginning --bootstrap-server loc
 ```
 - Gotchas: advertised listeners wrong (can't connect from outside Docker), auto-commit losing messages, no key so no ordering, huge messages (`max.message.bytes`), consumer lag ignored.
 ! Check `advertised.listeners` first when clients can't connect.
+
+### Under the Hood
+
+## Why Kafka Is Fast
+> Kafka is fast because it does the **cheap thing at scale**: append to files sequentially, let the OS cache do the reading, and move bytes without copying them.
+- **Sequential I/O:** records are appended to the end of a segment file; sequential disk access is orders of magnitude faster than random access.
+- **Page cache:** Kafka relies on the OS cache, so recent reads are served from memory without a separate application cache or GC pressure.
+- **Zero-copy:** `sendfile` moves data from the page cache straight to the network socket, skipping copies through user space (lost when TLS must encrypt in user space).
+- **Batching and compression:** producers batch (`batch.size`, `linger.ms`) and compress whole batches (lz4, zstd, snappy). The broker stores and ships the compressed batch as is.
+- **Partitions** spread load across brokers and disks, and **pull-based consumers** mean the broker keeps no per-message delivery state.
+? Does Kafka keep data in memory? → No. Data is on disk; the OS page cache keeps hot data in memory, which is why consumers reading near the tail are very fast.
+? Why can Kafka retain data for days yet stay fast? → Reads and writes are sequential, and old data is just old segment files that nobody touches. Retention deletes whole segments, not individual records.
+! Append-only log + page cache + zero-copy + batching.
+
+## Replication: Leader, ISR & High Watermark
+> Each partition has one **leader** and several **followers**. Followers copy the leader's log. The **ISR** (in-sync replicas) are the copies that are caught up, and only those can safely take over.
+- **Producers and consumers talk to the leader.** Followers fetch from it like consumers do.
+- **ISR:** replicas within `replica.lag.time.max.ms` of the leader. A slow follower is dropped from the ISR and rejoins when it catches up.
+- **High watermark:** the highest offset copied to **all ISR**. Consumers see records only up to it, so they never read data that could be lost in a failover.
+- **`acks=all` + `min.insync.replicas=2`:** a write succeeds only once at least 2 replicas have it. If the ISR shrinks below 2 the producer gets `NotEnoughReplicas` (the cluster chooses **consistency over availability**).
+- **Leader failure:** the controller promotes a replica from the **ISR**, so acknowledged `acks=all` records survive. **Unclean leader election** (off by default) would promote an out-of-sync replica and can lose data.
+? What if all replicas of a partition are down? → The partition is unavailable. You can wait for an ISR member to return (safe) or enable unclean election (available but may lose data).
+? Is a record safe once the leader has written it? → Not necessarily. With `acks=1` the leader can crash before followers copy it. Use `acks=all` and `min.insync.replicas` of at least 2 for durability.
+! ISR decides who may lead; the high watermark decides what consumers may read.
+
+## How a Producer Picks the Partition
+> The **key** decides the partition, and the partition decides the **ordering**. Same key, same partition, same order.
+- **With a key:** `murmur2(key) % numPartitions`. **Without a key:** the sticky partitioner fills a batch for one partition, then switches, which spreads load evenly.
+- **Adding partitions changes the mapping**, so the same key may land elsewhere and per-key ordering breaks across the change. Plan the partition count up front.
+- **Hot keys** (one customer producing most traffic) overload one partition. Fix with a compound key or salting if ordering allows it.
+- **Custom partitioner** (`partitioner.class`) when you need your own routing rule.
+- **Ordering with retries:** with `enable.idempotence=true`, ordering is preserved even with up to 5 in-flight requests per connection.
+? How do you guarantee ordering for one entity? → Use the entity id as the key so all its events go to one partition, and process that partition with a single consumer thread.
+? Can you have global ordering? → Only with a single partition, which gives up parallelism. Usually per-key ordering is what you actually need.
+! Choose the key for the ordering you need.
+
+## Consumer Offsets & Commits
+> An **offset** is the consumer's bookmark. The group commits offsets to an internal topic so that after a restart or rebalance it **resumes from the last committed position**.
+- Offsets live in the compacted internal topic **`__consumer_offsets`**; a **group coordinator** broker tracks membership and offsets for each group.
+- **Auto-commit** (`enable.auto.commit=true`) commits on a timer during `poll`. Simple, but records may be committed before they are processed, so a crash can lose work. **Manual commit after processing** gives at-least-once.
+- **`commitSync`** blocks and retries; **`commitAsync`** is faster but not retried. Common pattern: async while running, one sync commit on shutdown.
+- **`auto.offset.reset`** (`earliest` / `latest` / `none`) applies only when the group has **no committed offset** (new group or expired offsets).
+- **Lag** = latest offset in the partition minus the committed offset. Growing lag means consumers cannot keep up.
+- You can `seek()` to any offset or timestamp to replay.
+? What happens if you commit before processing? → At-most-once: a crash after the commit but before the work finishes drops those records.
+? What happens if you process and then crash before committing? → The records are redelivered after restart (at-least-once), so processing must be idempotent.
+! Commit after you have done the work.
+
+## Exactly-Once Semantics Explained
+> Kafka's **exactly-once** means that, **inside Kafka**, a read-process-write cycle takes effect once even with retries and crashes. It is built from an idempotent producer plus transactions.
+- **Idempotent producer** (`enable.idempotence=true`): each producer gets an id and every record a sequence number per partition, so the broker discards duplicates caused by retries.
+- **Transactions** (`transactional.id`): `beginTransaction`, `send` to many partitions, `sendOffsetsToTransaction` for the consumer's offsets, then `commitTransaction`. Output records and input offsets commit **atomically**, or none do.
+- **Consumers** set `isolation.level=read_committed` so they skip records from aborted or open transactions.
+- **Kafka Streams:** `processing.guarantee=exactly_once_v2` turns it on.
+- **Limits:** it covers Kafka to Kafka. A database write, an email or an HTTP call is outside the transaction, so make those **idempotent** (dedupe by event id, upsert) or use the outbox.
+? Is "exactly-once" really once? → The processing effect is once; messages may still be delivered more than once internally, and the broker and producer remove the duplicates. End to end across other systems you still design for at-least-once plus idempotency.
+? What does `transactional.id` do? → It identifies a logical producer across restarts so the broker can fence zombie instances and finish or abort their open transactions.
+! Idempotent producer + transactions + `read_committed`, and idempotent side effects outside Kafka.
+
+## Idempotent Consumers & Handling Duplicates
+> **At-least-once** delivery means a record may arrive twice (retry, rebalance, crash before commit). Make processing safe to repeat instead of hoping for no duplicates.
+- **Dedupe table:** store processed `eventId` in the same DB transaction as the business change; skip if present (unique constraint).
+- **Natural idempotency:** upserts, `SET status = 'PAID'`, `INSERT ... ON CONFLICT DO NOTHING`. Avoid `balance = balance + x` unless guarded.
+- **Version or sequence checks:** ignore events older than the stored version (also handles out-of-order delivery).
+- **Idempotent downstream calls:** pass an idempotency key to payment and email providers.
+```java
+@Transactional
+public void handle(OrderPaid e) {
+    if (processedRepo.existsById(e.eventId())) return;       // already handled
+    orderRepo.markPaid(e.orderId());
+    processedRepo.save(new Processed(e.eventId()));          // same transaction
+}
+```
+? Why not just prevent duplicates? → In a distributed system with retries and failures you cannot fully prevent them; at-least-once plus an idempotent consumer is the practical, cheaper design.
+! Duplicates are normal; make repeating harmless.
+
+## Transactional Outbox & CDC
+> **The dual-write problem:** saving to the database and publishing to Kafka are two separate systems, so a crash between them leaves them **inconsistent**. The **outbox** pattern makes it one atomic step.
+- In **one DB transaction** write the business row **and** an event row into an `outbox` table.
+- A **relay** publishes outbox rows to Kafka: either a poller, or **CDC** (change data capture) with **Debezium** tailing the database log through Kafka Connect.
+- Publishing is **at-least-once**, so consumers must be idempotent. Delete or mark outbox rows after publishing.
+- Alternatives: publish first and update the DB from the event (event sourcing), or use Kafka transactions only when both sides are Kafka.
+? Why not publish to Kafka inside the `@Transactional` method? → The DB commit can fail after the send (or the send succeeds and the commit fails), producing a phantom or a missing event. The outbox removes that gap.
+? Where is the outbox used? → Order, payment and inventory services publishing domain events, and sagas coordinating microservices.
+! One local transaction, then a relay delivers the event.
+
+## Log Segments, Retention & Compaction Internals
+> A partition is a directory of **segment files**. Kafka never edits a record in place; it appends to the **active segment** and later deletes old segments or compacts them.
+- **Segments** roll by size or time (`segment.bytes`, `segment.ms`). **Retention** (`retention.ms`, `retention.bytes`) deletes whole **closed** segments, which is cheap.
+- **`cleanup.policy`**: `delete` (default), `compact`, or both.
+- **Compaction:** a background cleaner keeps the **latest value for each key** in closed segments. Offsets and order are preserved. The **active segment is never compacted**, so older values can still be seen briefly.
+- **Tombstone:** a record with a key and a `null` value deletes the key after `delete.retention.ms`.
+- Use compaction for changelogs, current-state tables, `__consumer_offsets` and config.
+? Does compaction shrink offsets? → No. Offsets are never reused or renumbered; compaction just leaves gaps where old values were removed.
+? How would you delete a user's data (GDPR) from a compacted topic? → Publish a tombstone for the key, and wait for the cleaner and `delete.retention.ms`. For non-compacted topics use short retention or encrypt data per user and drop the key.
+! Delete = drop old segments; compact = keep the latest per key.
+
+## Designing Topics & Events
+> Good Kafka design is mostly about the **key**, the **schema** and the **contract** between producer and consumers.
+- **Name** topics `domain.entity.event` (`billing.invoice.created`). One topic per event stream, not per consumer.
+- **Key** by the entity whose order matters (`orderId`, `userId`). **Value** carries an event id, timestamp, version and the payload.
+- **Events vs commands:** an event is a fact in the past (`OrderPlaced`); a command asks for something (`ChargeCard`). Prefer events, so producers do not need to know their consumers.
+- **Schemas:** Avro or Protobuf with a **Schema Registry** and a compatibility rule (BACKWARD lets new consumers read old data). Add optional fields; never rename or remove them casually.
+- **Big payloads:** do not send multi-MB messages. Store the file in S3 and send a **reference** (claim check).
+- **Retention and partitions** decided per topic from volume, replay needs and ordering.
+? Fat events or thin events? → Fat events (full state) let consumers work without calling back the producer and replay cleanly. Thin events (just an id) keep messages small but force an extra lookup and can break if the data changed. Choose by consumer needs.
+? How do you evolve a schema safely? → Keep it backward compatible: add fields with defaults, do not remove or retype existing fields, and enforce the rule in the Schema Registry.
+! Key for ordering, schema for the contract, events not commands.
+
+## Slow Consumers & Backpressure
+> A consumer that cannot keep up builds **lag**. Tune how much it takes per poll, add parallelism within the partition limit, and keep slow work away from the poll loop.
+- **`max.poll.records`** limits the batch per poll; **`max.poll.interval.ms`** is how long processing may take before the broker thinks the consumer is dead and **rebalances**.
+- **`pause()` / `resume()`** partitions when a downstream system is overloaded.
+- **Scale out:** more consumers in the group up to the partition count. Spring: `concurrency` creates multiple consumer threads (one per partition at most).
+- **Per-key parallelism:** hand records to worker threads by `hash(key) % n` so ordering per key holds while the poll thread keeps polling.
+- **Non-blocking retries:** Spring Kafka `@RetryableTopic` sends failures to retry topics with delays, so one failing record does not stall the partition. Final failures go to the DLT.
+? What if one record always fails? → After bounded retries send it to a dead-letter topic with the error, alert on it, and continue; otherwise the consumer is stuck on that offset forever (a poison pill).
+? Consumers are idle but lag is growing: why? → Likely fewer partitions than needed, a hot partition, a slow downstream call, or repeated rebalances caused by exceeding `max.poll.interval.ms`.
+! Never let slow work block the poll loop.
 
 ### Must-Know Questions
 

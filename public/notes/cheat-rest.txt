@@ -16,6 +16,7 @@
 ! Nouns in the URL, verbs in the HTTP method.
 
 ## The Six Constraints
+> REST is a set of **constraints**, not a protocol. The two that matter most day to day are **stateless** (every request is self-contained) and **uniform interface** (resources, standard methods, standard status codes).
 ```text
 Client-server        UI and data storage evolve separately
 Stateless            each request carries everything needed (token, ids)
@@ -28,6 +29,7 @@ Code on demand       (optional) server can send executable code
 ! "Client, Stateless, Cache, Uniform, Layers, Code": the last one is optional.
 
 ## REST vs SOAP vs GraphQL vs gRPC
+> They solve the same problem differently: **REST** exposes resources over HTTP, **SOAP** is a strict XML contract, **GraphQL** lets the client choose fields, **gRPC** is fast binary RPC between services.
 ```text
 REST     resources over HTTP, JSON, cacheable, simple    public and CRUD APIs
 SOAP     XML envelope, WSDL contract, WS-Security        legacy enterprise, banking
@@ -39,6 +41,7 @@ gRPC     Protobuf over HTTP/2, streaming, codegen        fast service-to-service
 ### HTTP Methods
 
 ## Methods, Safe and Idempotent
+> **Safe** means it does not change server state (GET). **Idempotent** means doing it many times has the same effect as doing it once (GET, PUT, DELETE), which is what makes retries safe.
 ```text
 Method   Use                    Safe  Idempotent  Body
 GET      read                   yes   yes         no
@@ -72,6 +75,7 @@ POST  /users     {"name":"Ann","email":"a@x.io"}                   201 + Locatio
 ### Status Codes
 
 ## Codes You Must Know
+> The first digit tells the story: **2xx** worked, **3xx** go elsewhere, **4xx** the client erred, **5xx** the server erred. Pick the most specific code, not just 200 and 500.
 ```text
 200 OK              GET / PUT / PATCH succeeded with a body
 201 Created         POST created it; send Location header
@@ -95,6 +99,7 @@ POST  /users     {"name":"Ann","email":"a@x.io"}                   201 + Locatio
 ! 4xx = the client should change the request; 5xx = the server failed.
 
 ## 401 vs 403, 400 vs 422
+> Two pairs people mix up. **401** = not authenticated, **403** = authenticated but not allowed. **400** = unreadable request, **422** = readable but invalid.
 - **401:** "who are you?" (no or invalid credentials). **403:** "I know you, but you can't" (insufficient role).
 - **400:** the request is malformed (bad JSON, wrong type). **422:** well-formed but fails validation or business rules.
 - Hide existence of private resources by returning **404** instead of 403 when appropriate.
@@ -119,6 +124,7 @@ POST  /users     {"name":"Ann","email":"a@x.io"}                   201 + Locatio
 ### Designing URIs
 
 ## Naming Rules
+> URIs name **things (nouns)**, HTTP methods supply the **action**. Plural nouns, lowercase with hyphens, nesting only for real ownership.
 - Plural nouns for collections: `/orders`, `/orders/42`. Lowercase, hyphens: `/order-items`.
 - Nest only for real ownership, max two levels: `/customers/7/orders`; otherwise filter: `/orders?customerId=7`.
 - No verbs: not `/getOrders` or `/createUser`. No file extensions; use the `Accept` header.
@@ -132,6 +138,7 @@ POST  /users     {"name":"Ann","email":"a@x.io"}                   201 + Locatio
 ! Path = which one; query = which ones and how.
 
 ## Headers Worth Knowing
+> Headers carry the metadata of a request: what I send, what I accept, who I am and how long to cache.
 ```text
 Content-Type: application/json        what I am sending
 Accept: application/json              what I want back
@@ -147,6 +154,7 @@ Idempotency-Key: 7f3c...              safe POST retries
 ### Versioning, Paging & Caching
 
 ## API Versioning
+> Version so that **breaking changes do not break existing clients**. The common choice is the URI path (`/v1/`); the rule that matters is to evolve additively and deprecate with notice.
 ```text
 URI path      /v1/orders                 simplest, visible, cache friendly (most common)
 Query         /orders?version=1          easy, but clutters
@@ -167,12 +175,14 @@ Media type    Accept: application/vnd.shop.v1+json   most RESTful, most complex
 ! Admin tables: offset. Infinite scroll and big data: cursor.
 
 ## HTTP Caching & Conditional Requests
+> HTTP caching lets clients and proxies reuse responses. **`Cache-Control`** says how long, **ETag** lets the client ask "has it changed?" and get a tiny **304** instead of the body.
 - `Cache-Control: max-age=300` (fresh for 5 min), `no-cache` (revalidate every time), `no-store` (never store), `private` vs `public`.
 - **ETag** is a version fingerprint: the client sends `If-None-Match: "v7"`; unchanged returns **304 Not Modified** with no body.
 - **Optimistic locking:** `PUT` with `If-Match: "v7"`; if someone changed it, **412 Precondition Failed** instead of a lost update.
 ! ETag saves bandwidth on GET and prevents lost updates on PUT.
 
 ## Richardson Maturity Model & HATEOAS
+> A ladder for how RESTful an API is: level 0 one endpoint, level 1 resources, level 2 proper HTTP methods and codes (where most real APIs stop), level 3 **hypermedia links (HATEOAS)**.
 ```text
 Level 0  one URI, POST everything (RPC over HTTP)
 Level 1  resources: /orders/42
@@ -186,6 +196,7 @@ Level 3  hypermedia: responses carry links to next actions (HATEOAS)
 ### Security & Quality
 
 ## Securing a REST API
+> Secure every layer: **TLS**, **authentication** (who), **authorisation per resource** (what they may touch), **input validation**, **rate limits** and safe error messages.
 - **HTTPS** everywhere; **authentication** with OAuth 2.0 / JWT bearer tokens; **authorization** checked on every request, per resource (prevent IDOR: user 7 must not read `/orders` of user 8).
 - **Validate** all input (`@Valid`), limit body size, use parameterised queries.
 - **Rate limiting** (429), **CORS** allow-list (not `*` with credentials), security headers, no secrets in URLs (they end up in logs).
@@ -193,6 +204,7 @@ Level 3  hypermedia: responses carry links to next actions (HATEOAS)
 ! Authenticate, authorise per object, validate, rate limit, log.
 
 ## Good API Checklist
+> A good API is boring and predictable: consistent names, standard codes, one error format, pagination everywhere and safe retries.
 - Consistent naming, plural nouns, standard status codes, one error format.
 - Pagination, filtering and sorting on every list. Idempotent writes where clients retry.
 - Versioning and deprecation policy, OpenAPI docs (springdoc), examples.
@@ -222,6 +234,108 @@ public record UserDto(
 - Read generics with `TypeReference`: `mapper.readValue(json, new TypeReference<List<UserDto>>() {})`.
 - Never expose JPA entities directly: lazy-loading errors, infinite recursion on bidirectional links, leaked fields. Map to DTOs.
 ! Entities in, entities out = bugs; use DTOs.
+
+### Going Deeper
+
+## Statelessness in Practice
+> **Stateless** means the server keeps **no client session between requests**: each request carries everything needed (token, ids, paging position). Any instance can serve any request.
+- **Why:** horizontal scaling and failover need no sticky sessions; load balancers can route anywhere; caching works better.
+- **Where state goes instead:** the client (JWT, cursor), the database, or a shared store like **Redis** (sessions). State still exists, it is just not in the app server's memory.
+- **JWT trade-off:** no server lookup per request, but tokens cannot be revoked easily before expiry. Keep them short-lived plus refresh tokens.
+- Stateless is about the **server's memory**, not about the app having no data.
+? Is a REST API with a server-side session stateless? → No. The server remembers who you are between calls, so requests are not self-contained and scaling needs sticky sessions or a shared session store.
+! Any request, any instance: nothing remembered in between.
+
+## Optimistic Concurrency with ETag & If-Match
+> Two clients read the same resource, both edit it, the second save silently overwrites the first: the **lost update**. **ETag + `If-Match`** detects it.
+```http
+GET /api/products/42           ->  200  ETag: "v7"
+PATCH /api/products/42         If-Match: "v7"   { "price": 499 }
+                               ->  412 Precondition Failed   (someone saved v8 first)
+```
+- The client sends the ETag it last saw in `If-Match`. If the resource changed, the server returns **412** and the client reloads and merges.
+- Backed by a **version column** (JPA `@Version`, or a hash of the content). Return **428 Precondition Required** if you insist the header be present.
+- **No locks held** between read and write, so it scales; conflicts are rare and handled by retry.
+? ETag with `If-None-Match` versus `If-Match`? → `If-None-Match` on GET returns 304 when unchanged (saves bandwidth). `If-Match` on writes returns 412 when changed (prevents lost updates).
+! Read a version, write with that version, fail on mismatch.
+
+## Actions That Are Not CRUD
+> Not everything is create/read/update/delete. Model an action as a **state change or a sub-resource**, not as a verb in the URL.
+- `POST /orders/42/cancellation`, `POST /payments/9/refunds`, or `PATCH /orders/42` with `{"status": "CANCELLED"}`.
+- Last resort when nothing fits: `POST /orders/42/actions/resend-invoice`.
+- **Bulk operations:** `POST /orders/bulk` with per-item results (207 Multi-Status style), instead of a thousand calls.
+- **Content negotiation:** `Accept` (what I want back) and `Content-Type` (what I am sending). Unsupported means **406** or **415**.
+? Why avoid verbs like `/cancelOrder`? → HTTP methods already express the action. Verb URLs turn the API into RPC and lose uniform semantics (caching, idempotency, predictable clients).
+! Nouns in the URL, action in the method or a sub-resource.
+
+## Long-Running & Async Operations
+> If work takes more than a couple of seconds, do **not** hold the HTTP request open. Accept it, return a handle, let the client check later.
+```http
+POST /reports                  ->  202 Accepted   Location: /reports/jobs/77
+GET  /reports/jobs/77          ->  200 { "status": "RUNNING", "progress": 40 }
+GET  /reports/jobs/77          ->  303 See Other  Location: /reports/991     (finished)
+```
+- **202 Accepted** means "received, not done". Offer a **status resource** to poll, and a **webhook** or **SSE** to be told when done.
+- Make the submit **idempotent** (idempotency key) so a retry does not start a second job.
+- Webhooks need **signed payloads** (HMAC), retries with backoff and idempotent receivers.
+? Polling, webhooks, SSE or WebSocket? → Polling: simplest, works everywhere. Webhook: server-to-server push. SSE: one-way push to browsers over HTTP. WebSocket: two-way, for chat or live collaboration.
+! 202 plus a status URL.
+
+## Rate Limiting & Throttling
+> **Rate limiting** protects the API from abuse and noisy neighbours. The server answers **429 Too Many Requests** with a **`Retry-After`** header.
+| Algorithm | Idea | Notes |
+|---|---|---|
+| Fixed window | N requests per minute, counter resets | Simple, allows bursts at the window edge |
+| Sliding window | Count requests in the last N seconds | Smoother, more memory |
+| Token bucket | Tokens refill at a steady rate, each request spends one | Allows controlled bursts (most common) |
+| Leaky bucket | Requests drain at a fixed rate | Smooths traffic |
+- Limit **per user, API key or IP**, enforced at the **gateway** or with **Redis** counters (`INCR` + `EXPIRE`), so every instance shares the count. Libraries: Bucket4j, Resilience4j `RateLimiter`.
+- Return headers such as `RateLimit-Remaining` so clients can slow down. Clients should respond with **exponential backoff and jitter**.
+? Rate limiting versus a circuit breaker? → Rate limiting protects **you** from callers. A circuit breaker protects **a caller** from a failing dependency.
+! 429 + Retry-After; token bucket is the usual answer.
+
+## Redirects & Error Codes That Trip People Up
+> The right code tells clients what to do next. These are the ones interviewers probe.
+| Code | Meaning | Use |
+|---|---|---|
+| 301 / 308 | Moved permanently | 308 keeps the method (POST stays POST), 301 may change it to GET |
+| 302 / 307 | Temporary redirect | 307 keeps the method |
+| 304 | Not modified | Conditional GET matched the ETag |
+| 204 | No content | Successful DELETE or PUT with nothing to return |
+| 409 | Conflict | Duplicate, or state conflict (version, unique key) |
+| 410 | Gone | Deliberately removed for good |
+| 502 / 503 / 504 | Bad gateway / unavailable / gateway timeout | Upstream failed, overloaded (add `Retry-After`) or too slow |
+- **500** is a bug in your service; never return it for a client mistake. Do not leak stack traces; return a **correlation id** instead.
+? 200 with an error body, is it OK? → No. Clients, proxies and monitoring rely on status codes. Use the right 4xx or 5xx plus an RFC 9457 problem body.
+! The status code is the contract; the body explains.
+
+## Deprecation & API Lifecycle
+> Changing an API is easy; changing it **without breaking consumers** is the real work.
+- **Non-breaking:** add an optional field, add a new endpoint, add an enum value (if clients tolerate unknowns). **Breaking:** remove or rename a field, change a type, make an optional input required, change the meaning of a status code.
+- **Lifecycle:** announce, add `Deprecation` and `Sunset` headers plus docs, run old and new in parallel, watch usage metrics, then remove after the sunset date.
+- Protect yourself with **contract tests** (Pact, consumer-driven) and an **OpenAPI** spec checked in CI for breaking changes.
+- Be **tolerant in what you accept** (ignore unknown fields) and conservative in what you send.
+? How do you version without duplicating code? → Keep one service layer and map versions at the controller or DTO level. Prefer additive evolution so most changes need no new version.
+! Add, don't change; deprecate with notice.
+
+## Jackson: Annotations, Cycles & Polymorphism
+> Jackson turns Java objects to JSON and back. Know the annotations, the **bidirectional recursion** trap and **polymorphic** types.
+```java
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")           // polymorphism: {"type":"card", ...}
+@JsonSubTypes({ @JsonSubTypes.Type(value = Card.class, name = "card"), @JsonSubTypes.Type(value = Upi.class, name = "upi") })
+interface Payment {}
+
+record Order(long id, @JsonManagedReference List<Item> items) {}        // parent side serialised
+class Item { @JsonBackReference Order order; }                          // child side skipped: no infinite loop
+```
+- `@JsonIgnore` removes a property both ways; `@JsonInclude(NON_NULL)` only hides it from output when null. `@JsonCreator` picks the constructor, `@JsonView` selects fields per audience.
+- **Infinite recursion** with bidirectional JPA links: return **DTOs**, or `@JsonManagedReference`/`@JsonBackReference`, or `@JsonIgnore` one side.
+- **Dates:** register Java Time support and write ISO strings (`WRITE_DATES_AS_TIMESTAMPS` off). Spring Boot does this for you.
+- `ObjectMapper` is **thread-safe** once configured: create one and reuse it.
+- **Jackson 3** (Spring Boot 4): core and databind live in `tools.jackson.*`, annotations stay in `com.fasterxml.jackson.annotation`, mappers are built immutably with `JsonMapper.builder()`, exceptions are unchecked. Spring Boot 3 uses Jackson 2.
+? Why does deserialisation fail with "Unrecognized field"? → A plain `ObjectMapper` rejects unknown properties by default. Spring Boot turns that off; elsewhere use `@JsonIgnoreProperties(ignoreUnknown = true)`.
+? How do you read a generic list? → Pass a `TypeReference<List<OrderDto>>() {}`, because type erasure removes the element type at runtime.
+! DTOs break cycles; `@JsonTypeInfo` handles polymorphism.
 
 ### Must-Know Questions
 

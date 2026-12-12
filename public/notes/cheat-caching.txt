@@ -23,6 +23,7 @@
 ! A cache trades freshness and memory for speed.
 
 ## Where Caches Live
+> A request can be answered at many layers, from the browser to the CPU. The **closer to the user** the hit, the cheaper and faster it is.
 ```text
 Browser       HTTP cache, service worker, localStorage
 CDN / edge    static files, public API responses
@@ -51,6 +52,7 @@ CPU           L1 / L2 / L3
 ### Strategies
 
 ## Read & Write Strategies
+> **Cache-aside** (app manages the cache) is the default. The write policy (write-through, write-behind) decides **how fresh and how safe** the data is.
 ```text
 Cache-aside     app reads cache; on miss reads DB and fills cache    most common
 Read-through    cache itself loads from DB on miss                   library-managed
@@ -61,6 +63,7 @@ Write-around    write DB only; cache fills on next read              good for wr
 ! Default answer: cache-aside reads + update DB then delete the cache key.
 
 ## Cache-Aside in Code
+> Check the cache; on a miss load from the database and store it with a **TTL**; on a write update the DB and **evict** the key.
 ```java
 public Product get(long id) {
     Product p = redis.get(key(id));
@@ -78,6 +81,7 @@ public void update(Product p) {
 ! Write the DB, then delete the key.
 
 ## Eviction Policies
+> When the cache is full something must go. **LRU** drops what has not been used for longest; **LFU** drops what is used least; **TTL** drops what is too old.
 ```text
 LRU    evict least recently used        general default
 LFU    evict least frequently used      stable hot sets
@@ -89,6 +93,7 @@ W-TinyLFU  Caffeine's frequency + recency admission   best hit ratio
 ! LRU is the default answer; Caffeine uses W-TinyLFU.
 
 ## LRU Cache in Java
+> The classic coding question: a `LinkedHashMap` in access order gives you an LRU in a few lines, or build it with a HashMap and a doubly linked list.
 ```java
 class Lru<K, V> extends LinkedHashMap<K, V> {
     private final int cap;
@@ -104,6 +109,7 @@ class Lru<K, V> extends LinkedHashMap<K, V> {
 ### Problems & Consistency
 
 ## Stampede, Penetration, Avalanche
+> Three ways a cache can **hurt** you: a hot key expires and everyone hits the DB (stampede), requests for missing keys always hit the DB (penetration), many keys expire together (avalanche).
 ```text
 Stampede     hot key expires, 1000 requests hit DB at once
              fix: single-flight lock, refresh-ahead, stale-while-revalidate
@@ -117,6 +123,7 @@ Hot key      one key overloads one node
 ! Stampede = one key, Penetration = missing keys, Avalanche = many keys.
 
 ## Keeping Cache and DB Consistent
+> You cannot have perfect consistency and speed. **Write to the DB, then delete the cache key**, give everything a TTL and accept bounded staleness.
 - Caches are **eventually consistent**. Pick how stale is acceptable per data type.
 - Invalidate on write (delete the key); for many services, publish change events (Kafka, CDC with Debezium) and have consumers evict.
 - **Delayed double delete:** delete, write DB, delete again after a short delay to clear values re-cached by in-flight reads.
@@ -126,6 +133,7 @@ Hot key      one key overloads one node
 ### Spring Boot Cache
 
 ## Spring Cache Annotations
+> Spring caches through annotations on methods: `@Cacheable` reads, `@CachePut` updates, `@CacheEvict` removes. The cache provider is pluggable.
 ```java
 @EnableCaching @SpringBootApplication class App {}
 
@@ -143,6 +151,7 @@ public void delete(long id) { ... }             // removes the entry
 ! Cacheable reads, CachePut refreshes, CacheEvict removes.
 
 ## Providers & the Proxy Trap
+> Spring adds caching through a **proxy**, so a self-call (`this.find()`) bypasses it. Also the default provider is a plain map with no TTL, so use Caffeine or Redis.
 - Default provider is a `ConcurrentHashMap` (no TTL, no eviction): fine for demos only. Use **Caffeine** (local, `maximumSize`, `expireAfterWrite`) or **Redis** (`spring-boot-starter-data-redis`, `spring.cache.redis.time-to-live`).
 - Caching works through a **proxy**: calling a `@Cacheable` method from the **same class** (`this.find()`) skips the cache. Same trap as `@Transactional`.
 - Cached objects must be serialisable for Redis (JSON serializer recommended).
@@ -165,6 +174,7 @@ Stream      XADD / XREADGROUP                        event log with consumer gro
 ! Redis = fast shared memory with data structures.
 
 ## Redis Use Cases Beyond Caching
+> Because Redis is fast, shared and atomic, it also does sessions, **rate limiting**, **distributed locks**, leaderboards and idempotency keys.
 - **Sessions** shared across instances (Spring Session).
 - **Rate limiting:** `INCR` + `EXPIRE` per user per window, or a sorted-set sliding window.
 - **Distributed lock:** `SET lock:order42 <token> NX PX 30000`; release only if the token matches (Lua script). Use Redisson for production.
@@ -174,23 +184,94 @@ Stream      XADD / XREADGROUP                        event log with consumer gro
 ### HTTP, Frontend & AI Caching
 
 ## HTTP and CDN Caching
+> Let the browser and CDN do the work: **long cache with content hashes** for assets, **revalidate** for HTML and APIs.
 - `Cache-Control: public, max-age=31536000, immutable` for fingerprinted assets (`app.3f9c.js`); `no-cache` for `index.html` so new deploys are picked up.
 - **ETag / If-None-Match** returns **304** when unchanged; `stale-while-revalidate` serves stale while refreshing.
 - CDNs cache at the edge; purge or version URLs on deploy (**cache busting**).
 ! Hash the filename, cache forever; never cache the HTML long.
 
 ## Caching in Angular
+> In the front end cache **shared API calls** so many components trigger one request, and invalidate on writes.
 - `shareReplay({ bufferSize: 1, refCount: true })` in a service: one HTTP call shared by many subscribers.
 - HTTP **interceptor** with a `Map<url, response>` for GET caching; clear on writes.
 - Service worker (`@angular/service-worker`) for offline and asset caching.
 ! shareReplay for "load once, share everywhere".
 
 ## Caching in LLM Apps
+> LLM calls are slow and costly, so cache at three levels: provider **prompt cache**, **exact** responses and **semantic** (similar question) responses.
 - **Prompt caching** (provider side): reuse a long, stable prompt prefix (system prompt, documents) at a lower price and latency; keep the stable part first.
 - **Response caching:** exact match on (model, prompt, params) for repeated questions.
 - **Semantic caching:** embed the query; if a past query is similar above a threshold (e.g. cosine 0.95), return its answer. Risk: wrong answer for a subtly different question.
 - **Embedding cache:** don't re-embed unchanged chunks (key by content hash). **KV cache:** inside the model, reuses attention keys and values for earlier tokens.
 ! Stable prefix first, then cache exact, then semantic with a strict threshold.
+
+### Going Deeper
+
+## Designing a Cache Layer: The Interview Answer
+> Give the design in five decisions: **what** to cache, **where**, **how it is filled**, **how it expires** and **how it stays correct**.
+- **What:** read-heavy, expensive, tolerant of slight staleness (product pages, config, profiles). Not: rapidly changing or per-request data.
+- **Where:** local (Caffeine) for speed, Redis for sharing across instances, CDN for static content. Often **two levels** (L1 local + L2 Redis).
+- **Fill:** cache-aside with a loader; add **single-flight** so one request refreshes a missing key.
+- **Expire:** TTL with **jitter** (random +/-10%) so keys do not expire together; size limit with LRU/LFU.
+- **Correct:** write DB first then delete the key, or publish change events for other services; define the **staleness budget** per data type.
+- **Measure:** hit ratio, latency, evictions, memory. A cache with a low hit ratio is only extra cost.
+? Cache-aside versus write-through? → Cache-aside is app-driven and lazy: simple, tolerates cache loss, but first reads are slow. Write-through updates the cache on every write: fresher cache, slower writes, caches data that may never be read.
+? When is caching a bad idea? → When data is unique per request, changes constantly, or must always be perfectly consistent (account balances), and when it hides a slow query that should be fixed or indexed.
+! What, where, fill, expire, correct, measure.
+
+## Stampede, Penetration, Avalanche & Hot Keys: The Fixes
+> Each failure mode has a standard fix. Name the problem, then the cure.
+| Problem | What happens | Fix |
+|---|---|---|
+| Stampede (dog-pile) | A hot key expires; thousands of requests hit the DB together | Single-flight lock per key, refresh-ahead, stale-while-revalidate, jittered TTL |
+| Penetration | Requests for keys that do not exist always miss and hit the DB | Cache **null** results with a short TTL, **Bloom filter**, input validation |
+| Avalanche | Many keys expire at once, or the cache goes down | TTL jitter, replicas or cluster, circuit breaker, gradual warm-up |
+| Hot key | One key gets huge traffic and overloads one Redis node | Local L1 copy, replicate the key under several names, split the value |
+| Big key | A huge value blocks the single Redis thread | Split it, compress, avoid fetching the whole hash or list |
+```java
+// single-flight: only one thread reloads a missing key; others wait for its result
+Product p = cache.get(id, k -> repo.findById(k).orElse(null));      // Caffeine LoadingCache / Cache.get(key, loader)
+```
+? How does a Bloom filter help? → It answers "definitely not present" or "maybe present" in tiny memory. Check it before the cache and the DB, so requests for non-existent keys are rejected early.
+! Jitter TTLs, single-flight reloads, cache the "not found".
+
+## Redis Internals Interviewers Ask About
+> Redis is fast because it is **in-memory**, mostly **single-threaded for commands** (no locks, so each command is atomic) and uses efficient data structures.
+- **Eviction:** when `maxmemory` is reached `maxmemory-policy` decides: `allkeys-lru`/`allkeys-lfu` (cache use), `volatile-*` (only keys with a TTL), `noeviction` (errors). Expiry is lazy plus periodic sampling.
+- **Persistence:** **RDB** snapshots (compact, can lose the last minutes) and **AOF** (log of writes, `appendfsync everysec` loses at most about a second). Cache-only use can disable both.
+- **High availability:** **replication** (async, so a failover can lose recent writes), **Sentinel** for automatic failover, **Cluster** for sharding across 16,384 hash slots.
+- **Cluster keys:** multi-key operations need keys in the same slot; use **hash tags** `{user:7}:cart` to co-locate them.
+- **Atomicity helpers:** `MULTI/EXEC` transactions (no rollback), **Lua scripts** (atomic read-modify-write), **pipelining** (fewer round trips, not atomic).
+- **Pub/Sub** is fire-and-forget; use **Streams** when you need persistence and consumer groups.
+? Why is single-threaded Redis so fast? → Memory access is quick, there are no locks or context switches, and I/O is multiplexed. The limit is one core per instance, so you shard with Cluster.
+? Is a Redis lock safe? → For efficiency locks (avoiding duplicate work) a `SET key token NX PX` is fine. For strict correctness under failover or long pauses use fencing tokens or a database/consensus lock, since Redis replication is asynchronous.
+! Memory, one thread for commands, atomic by design; replication is async.
+
+## Multi-Level Caches & Cache Warming
+> **L1** (in-process, Caffeine) is nanosecond-fast but private to each instance. **L2** (Redis) is shared and consistent for everyone. Combining them gives speed plus sharing.
+- **Read path:** L1, then L2, then DB; fill both on the way back with short L1 TTLs.
+- **Invalidation:** on a write, delete the L2 key and **broadcast an eviction** (Redis pub/sub, Kafka) so each instance drops its L1 copy; keep L1 TTL short as a safety net.
+- **Cache warming:** pre-load hot data at startup or after a deploy, so the first users do not all miss.
+- **Negative caching:** store "not found" briefly to protect the DB.
+- **Caffeine** uses a **Window TinyLFU** policy, which adapts better than plain LRU. Configure `maximumSize` and `expireAfterWrite`, and enable `recordStats()`.
+? Why not just use Redis for everything? → A Redis call is a network round trip (about a millisecond). For very hot read-mostly data an in-process cache is orders of magnitude faster and removes load from Redis.
+! L1 for speed, L2 for sharing, broadcast invalidation.
+
+## Memoization & Caches Built Into Java
+> **Memoization** is caching inside one process: remember a function's result per input so a repeated call is instant. It is the "memo" in DP.
+```java
+Map<Integer, Long> memo = new HashMap<>();
+long fib(int n) {
+    if (n <= 1) return n;
+    Long hit = memo.get(n); if (hit != null) return hit;
+    long v = fib(n - 1) + fib(n - 2); memo.put(n, v); return v;
+}
+```
+- Good for **pure functions** (same input, same output). Bound its size, or it becomes a memory leak.
+- Java built-ins that cache: the **string pool**, the `Integer` cache (-128 to 127), `ThreadLocal`, JIT code cache, and the class `Method` caches inside reflection.
+- `computeIfAbsent` is the idiomatic map memo, but do **not** call it recursively on the same `HashMap` (it throws `ConcurrentModificationException`).
+? What is a `WeakHashMap` cache? → Entries disappear when their key is no longer referenced elsewhere, so it can cache metadata without preventing garbage collection. Not suitable when you want time- or size-based eviction.
+! Memoization = cache per function call; bound it.
 
 ### Must-Know Questions
 

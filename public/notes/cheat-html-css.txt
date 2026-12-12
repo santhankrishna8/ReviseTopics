@@ -3,6 +3,7 @@
 ### HTML
 
 ## Document Skeleton
+> Every page starts with the same skeleton. The parts interviewers care about are the **doctype** (standards mode), `lang`, the **viewport meta** tag and where scripts load.
 ```html
 <!doctype html>
 <html lang="en">
@@ -28,6 +29,7 @@
 ! Choose the element for its meaning; style it with CSS.
 
 ## Block vs Inline vs Inline-block
+> **Block** boxes start on a new line and fill the width, **inline** boxes flow within text (width and height ignored), **inline-block** flows inline but accepts width and height.
 ```text
 block         new line, full width, width/height work      div p h1 section ul
 inline        flows in text, width/height ignored          span a strong em code
@@ -37,6 +39,7 @@ inline-block  flows in text, width/height and padding work img button input
 ! Inline ignores width and vertical margin; inline-block respects them.
 
 ## Forms
+> Forms collect input. Use the right **input type**, a real `<label>` for each field, built-in validation, and always validate again on the server.
 ```html
 <form action="/signup" method="post">
   <label for="email">Email</label>
@@ -54,6 +57,7 @@ inline-block  flows in text, width/height and padding work img button input
 ! Label, name, type, required: then client checks, and always server checks too.
 
 ## Accessibility (a11y)
+> Accessible means usable with a **keyboard** and a **screen reader**, with enough contrast. Mostly it comes free from **semantic HTML**.
 - **WCAG** levels A / AA / AAA; aim for **AA**: text contrast 4.5:1 (large text 3:1), keyboard access for everything, visible focus, alt text, captions.
 - **ARIA** fills gaps native HTML can't (`aria-expanded`, `aria-live`, `aria-label`). First rule of ARIA: use a native element if one exists.
 - Images: meaningful `alt`, or `alt=""` for decorative ones. Icon-only buttons need an accessible name.
@@ -86,6 +90,7 @@ div  ::before          (0,0,1) each
 ! Ids, classes, elements: compare left to right, like version numbers.
 
 ## Pseudo-classes vs Pseudo-elements
+> A **pseudo-class** (`:hover`) selects an element in a **state**. A **pseudo-element** (`::before`) selects a **part** of an element or creates one.
 - **Pseudo-class** (`:hover`, `:focus-visible`, `:nth-child(2n)`, `:has(img)`, `:disabled`) selects an element in a state.
 - **Pseudo-element** (`::before`, `::after`, `::placeholder`, `::marker`, `::selection`) styles a part of an element; `::before` needs `content`.
 - `:has()` is the "parent selector": `.card:has(img) { ... }`.
@@ -93,6 +98,7 @@ div  ::before          (0,0,1) each
 ! One colon: a state. Two colons: a part.
 
 ## Units
+> Pick units by what should scale: `rem` for text and spacing (follows user font size), `%` and `fr` for layout, `vw/vh` for viewport, `px` for hairlines and borders.
 ```text
 px      fixed                       borders, shadows
 rem     relative to root font size  type, spacing (respects user settings)
@@ -130,6 +136,7 @@ fr      share of free grid space
 ! Grid for page layouts and card grids; Flex for the bits inside.
 
 ## Positioning & z-index
+> `position` decides how an element is placed and what it is placed relative to. `z-index` only works on positioned elements and only inside its **stacking context**.
 ```text
 static     normal flow (default)
 relative   offset from its normal place; a containing block for absolute children
@@ -142,6 +149,7 @@ sticky     normal until a threshold, then sticks inside its parent
 ! z-index fights are stacking-context problems.
 
 ## Centering
+> Modern centring is one line: **grid with `place-items: center`**, or flexbox with `justify-content` and `align-items`.
 ```css
 .parent { display: grid; place-items: center; }                 /* both axes */
 .parent { display: flex; justify-content: center; align-items: center; }
@@ -153,6 +161,7 @@ sticky     normal until a threshold, then sticks inside its parent
 ### Responsive & Modern CSS
 
 ## Responsive Design
+> Responsive design means one codebase that adapts: **mobile-first** CSS, **fluid** units and **breakpoints** where the content breaks, not at device sizes.
 - **Mobile-first:** base styles for small screens, then `@media (min-width: 48rem)` to add.
 - **Container queries** react to the component's own width: `container-type: inline-size` then `@container (min-width: 400px)`.
 - Fluid type: `font-size: clamp(1rem, 0.9rem + 0.5vw, 1.25rem)`.
@@ -160,6 +169,7 @@ sticky     normal until a threshold, then sticks inside its parent
 ! Media queries for the page, container queries for components.
 
 ## Custom Properties & Theming
+> **CSS variables** are live values that cascade and inherit, so one change on `:root` or a parent re-themes everything below it (dark mode in a few lines).
 ```css
 :root { --bg: #fff; --ink: #111; --space: 8px; }
 [data-theme="dark"] { --bg: #000; --ink: #eee; }
@@ -169,6 +179,7 @@ body { background: var(--bg); color: var(--ink); padding: calc(var(--space) * 2)
 ! One token change re-themes the whole page.
 
 ## Transitions & Animations
+> A **transition** animates between two states, an **animation** (`@keyframes`) runs multi-step or looping motion. Animate `transform` and `opacity` for smoothness.
 - `transition` animates between two states (hover, open); `@keyframes` + `animation` runs multi-step or looping motion.
 - Animate only **`transform` and `opacity`**: they run on the compositor; `width`, `top`, `margin` trigger layout and jank.
 - Respect `@media (prefers-reduced-motion: reduce)`.
@@ -176,9 +187,147 @@ body { background: var(--bg); color: var(--ink); padding: calc(var(--space) * 2)
 ! transform + opacity, and a reduced-motion branch.
 
 ## BEM & SCSS
+> **BEM** names classes `block__element--modifier` so styles are flat and low-specificity. **SCSS** adds variables, nesting, mixins and partials on top of CSS.
 - **BEM:** `block__element--modifier`, e.g. `card__title--large`: flat, predictable class names with low specificity.
 - **SCSS:** variables, nesting, mixins, `@use` modules, functions. Native CSS now has nesting, variables, `@layer` and `color-mix()`.
 ! BEM names the parts; SCSS (or modern CSS) organises the code.
+
+### Going Deeper
+
+## Margin Collapsing & Formatting Contexts
+> **Margin collapsing:** adjacent **vertical** margins of block elements merge into one, the **larger** of the two (not the sum). It is a classic "why is my spacing wrong?" question.
+- Happens between **adjacent siblings**, between a **parent and its first or last child** when nothing separates them (no padding, border or inline content), and for **empty blocks**.
+- Does **not** happen horizontally, in **flex or grid** containers, for floats, absolutely positioned elements or inline-blocks.
+- **Stop it:** add padding or a border to the parent, or create a **block formatting context (BFC)**: `display: flow-root` (the clean way), `overflow: hidden/auto`, `display: flex/grid`.
+- A **BFC** is an isolated layout region: it contains its floats (no clearfix), does not collapse margins with children and does not wrap text around outside floats.
+```css
+.parent { display: flow-root; }        /* new BFC: contains floats, no child margin collapse */
+```
+? Two siblings with margin-bottom 20px and margin-top 30px: gap? → 30px, because the margins collapse to the larger one.
+? Why does a floated child not give its parent any height? → Floats leave normal flow. Make the parent a BFC (`display: flow-root`) so it contains them.
+! Vertical margins collapse to the larger; `flow-root` stops it.
+
+## Stacking Contexts & z-index
+> `z-index` does **not** work globally. Elements are ordered within a **stacking context**, and a child can never escape its parent's context.
+- **A new stacking context** is created by: the root element, a positioned element with a `z-index` other than `auto`, `position: fixed/sticky`, `opacity < 1`, `transform`, `filter`, `will-change` for those, `isolation: isolate`, `mix-blend-mode`, and flex/grid items with a `z-index`.
+- **Paint order inside a context:** backgrounds, negative `z-index`, normal flow blocks, floats, inline content, `z-index: auto/0`, positive `z-index`.
+- A `z-index: 9999` inside a low-level context can still appear **under** an element in a higher context.
+- Fix overlay problems by finding the **ancestor creating the context**, or use `isolation: isolate` to create a controlled one on purpose.
+- Modals: the `<dialog>` element and the `popover` attribute render in the **top layer**, above everything, without z-index fights.
+? My `z-index: 9999` dropdown still hides behind a card. Why? → An ancestor created a stacking context (maybe `transform`, `opacity` or `position` with `z-index`), so the dropdown is only compared with elements inside that context.
+! z-index compares siblings inside one stacking context, not the whole page.
+
+## The Cascade: Origin, Layers, Specificity & Inheritance
+> When rules conflict the cascade decides in order: **origin and `!important`**, then **cascade layers**, then **specificity**, then **source order**.
+- **Specificity** as a tuple: inline style, **IDs**, **classes/attributes/pseudo-classes**, **elements/pseudo-elements**. `*` and `:where()` add zero; `:is()` and `:not()` take their most specific argument.
+- **`@layer`** groups styles by priority regardless of specificity: `@layer reset, base, components, utilities;` later layers win. Unlayered styles beat layered ones.
+- **`!important`** reverses the normal order; avoid it, use layers or better selectors instead.
+- **Inherited by default:** `color`, `font-*`, `line-height`, `visibility`, `cursor`. **Not inherited:** `margin`, `padding`, `border`, `background`, `width`, `display`.
+- **Keywords:** `inherit` (take the parent's), `initial` (spec default), `unset` (inherit if inheritable, else initial), `revert` (back to browser default), `revert-layer`.
+```css
+@layer reset, base, components;
+@layer components { .btn { padding: 0.5rem 1rem; } }     /* beats base even with lower specificity */
+```
+? ID selector versus 10 classes? → The ID wins. Specificity compares column by column, so ten classes never add up to one ID.
+? Why do my styles lose to a library? → Higher specificity or a later layer. Put your styles in a later `@layer`, use a more specific selector, or reorder. Do not escalate with `!important`.
+! Origin, layers, specificity, order.
+
+## Flexbox in Depth
+> Flexbox lays out **one dimension** (a row or a column) and distributes free space between items.
+- **Axes:** `justify-content` aligns on the **main axis**, `align-items` on the **cross axis**, `align-content` aligns wrapped lines. `gap` for spacing. `margin: auto` absorbs free space (push one item right).
+- **`flex: 1`** means `1 1 0%`: grow, shrink, start from zero, so items share space equally. `flex: auto` is `1 1 auto` (start from content size); `flex: none` is `0 0 auto`.
+- **`flex-basis`** is the starting size (beats `width` on the main axis), then grow/shrink distribute the rest.
+- **The `min-width: auto` trap:** a flex item will not shrink below its content, so long text overflows. Add `min-width: 0` (or `overflow: hidden`) to let it shrink or truncate.
+```css
+.row { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
+.grow { flex: 1; min-width: 0; }
+```
+? `flex: 1` versus `flex: auto`? → `flex: 1` ignores content size when sharing space, giving equal columns. `flex: auto` starts from each item's content size, so unequal content gives unequal widths.
+? Flexbox or Grid? → Flexbox for one-dimensional content distribution (toolbars, rows of buttons). Grid for two-dimensional layout with rows and columns.
+! Flex = one axis; watch `min-width: 0`.
+
+## Grid in Depth
+> Grid lays out **rows and columns together**. You define tracks on the container and place items into them.
+```css
+.cards { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }   /* responsive, no media query */
+.page  { display: grid; grid-template-areas: "head head" "nav main" "foot foot"; grid-template-columns: 200px 1fr; }
+```
+- **`fr`** shares free space. `minmax(0, 1fr)` prevents long content from blowing out a column.
+- **`auto-fit` versus `auto-fill`:** both create as many columns as fit. With few items, **`auto-fill` keeps empty tracks**, **`auto-fit` collapses them** so items stretch.
+- **Placement:** `grid-column: 1 / -1` spans everything, `grid-area` with named areas, `order` and `place-self` for exceptions.
+- **Implicit grid:** `grid-auto-rows` and `grid-auto-flow` size rows that you did not define.
+- **Subgrid:** a child grid reuses the parent's tracks so nested content aligns (card titles and buttons lining up across cards).
+? How do you make a responsive card grid without media queries? → `grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))`: as many 240px-plus columns as fit, stretched evenly.
+! auto-fit collapses empty tracks; auto-fill keeps them.
+
+## Modern Responsive CSS: Container Queries, Fluid Type & Images
+> Respond to **where the component lives**, not only to the viewport, and let sizes flow instead of jumping at breakpoints.
+```css
+.card-wrap { container-type: inline-size; }
+@container (min-width: 28rem) { .card { display: grid; grid-template-columns: 8rem 1fr; } }   /* reacts to its container */
+h1 { font-size: clamp(1.5rem, 1rem + 2.5vw, 3rem); }       /* fluid: min, preferred, max */
+.hero { min-height: 100dvh; }                              /* dynamic viewport height: handles mobile address bars */
+img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+```
+- **Media queries** are for page-level changes (navigation layout); **container queries** make a reusable component adapt wherever it is placed.
+- **Mobile-first:** base styles for small screens, `@media (min-width: ...)` to enhance. Choose breakpoints where **content** breaks.
+- **Responsive images:** `srcset` with width descriptors and `sizes` let the browser pick a file; `<picture>` for art direction or formats (AVIF, WebP). Set `width` and `height` (or `aspect-ratio`) to avoid **layout shift**, and `loading="lazy"` below the fold.
+- Units: `rem` for type and spacing, `ch` for line length (about 60 to 75 characters), `min()`, `max()`, `clamp()` for fluid values.
+? Media query versus container query? → A media query looks at the viewport. A container query looks at the size of a parent container, so the same component works in a sidebar and in a wide main area.
+! Fluid by default; query the container for components.
+
+## ARIA, Keyboard & Accessible Patterns
+> **First rule of ARIA: use a native element if one exists.** A `<button>` already has role, focus and keyboard support. No ARIA is better than wrong ARIA.
+- **Names:** every control needs an accessible name: a `<label for>`, text content, `aria-label` or `aria-labelledby`. Images need meaningful `alt` (empty `alt=""` for decoration).
+- **State and relationships:** `aria-expanded`, `aria-controls`, `aria-selected`, `aria-describedby` (hints and errors), `aria-live="polite"` for announcements, `aria-hidden` to hide from assistive tech.
+- **Keyboard:** everything usable by Tab, Enter, Space and arrows. **`tabindex="0"`** adds to the tab order, **`-1`** allows script focus only, avoid positive values. Keep a visible **`:focus-visible`** outline. Provide a **skip link**.
+- **Modals:** use `<dialog>` with `showModal()` (focus trap, Esc to close, top layer, `::backdrop`) and return focus to the trigger when closed. `inert` disables the background.
+- **Visuals:** contrast 4.5:1 for text, never colour alone, support zoom and `prefers-reduced-motion`.
+? A `<div onclick>` as a button: what is wrong? → No role, not focusable and no Enter/Space handling. Use a `<button>`; if you must, add `role="button"`, `tabindex="0"` and key handlers.
+? When do you use `aria-live`? → For updates the user did not trigger by focus (toasts, form errors, search result counts), so screen readers announce them.
+! Native first, ARIA to fill gaps, keyboard for everything.
+
+## Forms & Built-in Validation
+> The browser validates for free: right **input types**, `required`, `pattern`, `min`/`max`. The server must still re-validate, because the client can be bypassed.
+```html
+<form action="/signup" method="post" novalidate>
+  <label for="email">Email</label>
+  <input id="email" name="email" type="email" required autocomplete="email" aria-describedby="email-err">
+  <small id="email-err" role="alert"></small>
+  <button>Sign up</button>
+</form>
+```
+- **Constraint Validation API:** `input.validity` (`valueMissing`, `typeMismatch`, `patternMismatch`), `setCustomValidity(msg)`, `checkValidity()`, `reportValidity()`. **`novalidate`** turns off the default bubbles so you can render your own.
+- Style with `:invalid`, `:valid`, `:user-invalid` (only after the user interacts).
+- **Submission:** `GET` puts data in the query string (searches); `POST` sends a body. Files need `enctype="multipart/form-data"`. With JavaScript: `new FormData(form)` plus `fetch`.
+- **`autocomplete`** tokens (`email`, `current-password`, `one-time-code`) help password managers and mobile keyboards; the right `type`/`inputmode` shows the right keyboard.
+? Why is client-side validation not enough? → Anyone can send requests without your form. It is a UX aid; the server is the authority.
+! Native validation for UX, server validation for safety.
+
+## Animation & Rendering Performance
+> Smooth means **60 fps** (16 ms per frame). Only some properties can be animated without recalculating layout.
+- Browser pipeline: **style, layout, paint, composite**. **`transform` and `opacity`** run on the compositor (GPU), skipping layout and paint.
+- **Avoid animating** `width`, `height`, `top`, `left`, `margin` (layout) and expensive `box-shadow` or `filter` on large areas (paint).
+- **`will-change`** hints a new layer: use sparingly and remove it, because layers cost memory.
+- **`content-visibility: auto`** skips rendering off-screen sections; `contain` limits the impact of changes.
+- **Critical CSS** inline for first paint; defer the rest. Prefer system fonts or `font-display: swap`.
+- **Respect motion preferences:** `@media (prefers-reduced-motion: reduce) { * { animation: none; transition: none; } }`.
+? Why use `transform: translateX()` instead of `left`? → `transform` does not trigger layout and can be GPU-composited; changing `left` forces layout and paint every frame.
+! Animate transform and opacity.
+
+## Native CSS That Replaced Preprocessor Features
+> Modern CSS now covers most of what people reached for **SCSS** to get. Know both: what is native and what still needs a preprocessor.
+```css
+.card { color: var(--ink); &:hover { color: var(--accent); } .title { font-weight: 600; } }     /* native nesting */
+.field:has(input:invalid) { outline: 2px solid red; }              /* parent selector */
+:is(h1, h2, h3) a { text-decoration: none; }                       /* grouping; :where() has zero specificity */
+.btn { background: color-mix(in srgb, var(--brand) 80%, white); }
+```
+- **Custom properties are live:** they cascade, inherit, change at runtime and inside media queries. **SCSS variables** are compiled away and cannot change in the browser.
+- **Native now:** nesting, `:has()`, `:is()/:where()`, `@layer`, `color-mix()`, `light-dark()`, container queries, `clamp()`.
+- **SCSS still adds:** mixins, functions, loops, maps and partial imports for design-system generation.
+? CSS variables or SCSS variables? → CSS variables for anything that changes at runtime (themes, dark mode, component state). SCSS variables for compile-time constants and generating code.
+! Native for runtime; SCSS for generation.
 
 ### Must-Know Questions
 
