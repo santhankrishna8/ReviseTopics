@@ -8,29 +8,29 @@ web
 
 ## Users
 
-People preparing for software interviews for three roles: Java Full Stack, Angular Frontend and AI Engineer. The owner uses it for their own prep and shares it with friends and the public who prepare for the same roles. Sessions happen in every scene: desk sessions on a laptop in daylight, late-night study, and short phone sessions on the go or just before an interview.
+People preparing for software interviews for three roles: Java Full Stack, Angular Frontend and AI Engineer, usually with a couple of years of experience who already know most topics. The owner uses it for their own prep and shares it with friends who prepare for the same roles. Sessions happen in every scene: desk sessions on a laptop in daylight, late-night study, and short phone sessions on the go or just before an interview.
 
 ## Product Purpose
 
-Interview revision notes as an installable web app. A learner opens a topic, says each Interview Basics answer out loud, then goes deeper only where interviewers dig. Success: the learner can answer the common questions for every topic out loud, and knows which topics are still shaky.
+Interview cheat sheets as an installable web app. Every card is a short, deep answer the learner can explain to an interviewer in simple, impressive terms: a plain-English lead, the mechanism behind it, the follow-ups interviewers ask next, and a hook to remember it. Success: the learner can say each card out loud, and knows which sheets are still shaky.
 
 ## Positioning
 
-Not a course and not a question bank. A fixed study order per topic (Interview Basics first, then a one-page cheat sheet, then detailed sheets only where interviewers dig), with self-testing built into the reading (Quiz mode, Must-know only, Self-test on cheat cards) and spaced revision from the learner's own Shaky / OK / Solid ratings.
+Not a course and not a question bank. Cheat sheets only: crisp but deep, one idea per card, no long-form chapters. Self-testing is built into the reading (Self-test hides the answers, Random card drills one at a time) and spaced revision comes from the learner's own Shaky / OK / Solid sheet ratings.
 
 ## Operating Context
 
-- Content lives in plain-text notes files (`public/notes/<id>.txt`) parsed by `src/app/notes.ts`; topics and groups are listed in `src/app/topics.ts`.
-- Three sheet kinds: Interview Basics (Q&A list, starred must-know questions), detailed sheets (sections with lists, definitions, "Remember" tips, code blocks, Q&A), and posters (cheat sheets rendered as a grid of numbered cards with group headings).
-- Hash routing `#/<topic>/<sheet>/<section>`; keyboard shortcuts: Ctrl/⌘K search, j/k next/previous sheet, r random question (weighted to shaky sheets).
+- Content lives in plain-text notes files (`public/notes/<id>.txt`) parsed by `src/app/notes.ts`; sheets and groups are listed in `src/app/topics.ts`.
+- One sheet kind: a title, parts, and numbered cards. A card has a lead (`>`), bullets, optional code, table or diagram, follow-up questions (`?`) and a hook (`!`).
+- Hash routing `#/<sheet>` and `#/<sheet>/<card number>`; old long-form links redirect to the matching cheat sheet. Keyboard shortcuts: Ctrl/⌘K search, j/k next/previous sheet, r random card (weighted to shaky sheets).
 - Progress, ratings, theme and UI toggles are stored in localStorage per device, with Export/Import of progress as JSON.
 - PWA: manifest and service worker; works offline once loaded.
 
 ## Capabilities and Constraints
 
 - Angular 22, standalone components and signals, one global stylesheet (`src/styles.css`), no UI framework. Fonts self-hosted via Fontsource. Motion is CSS only.
-- The sidebar is one flat list with no expanding menus: cheat sheets first (by area), then topics. A topic's own sheets are listed as a row of links on the topic page.
-- Features that must keep working: search over sheets, sections and questions; Quick revise; Quiz mode; Must-know only; Self-test; Mark complete; Shaky/OK/Solid ratings with due-for-revision list; random question; per-topic "sheets revised" counts in the sidebar; resizable sidebar on desktop and drawer on phones; light and dark theme; print styles; skip link and live announcements.
+- The sidebar is one flat list of cheat sheets grouped by area, with a "Due for revision" list on top once something is rated. Single-column cards; a right-hand "On this sheet" list on wide screens and part chips on phones.
+- Features that must keep working: search over sheets, cards and follow-up questions; Self-test; Shaky/OK/Solid ratings with the due-for-revision list; random card; print styles (all cards expanded in two columns); resizable sidebar on desktop and drawer on phones; light and dark theme; skip link and live announcements.
 
 ## Brand Commitments
 
@@ -39,14 +39,14 @@ Not a course and not a question bank. A fixed study order per topic (Interview B
 
 ## Evidence on Hand
 
-- Real content: 30+ topics of notes in `public/notes/`. No user counts, testimonials or ratings exist; none may be invented.
+- Real content: 39 cheat sheets in `public/notes/`. No user counts, testimonials or ratings exist; none may be invented.
 
 ## Product Principles
 
-1. Revision order beats coverage: Interview Basics first, depth only where interviewers dig.
-2. Testing yourself is the default reading mode, not an extra.
-3. Progress must be visible and honest: what is revised, what is shaky, what is due.
-4. Fast to resume: one tap back to where you were or to the next thing to revise.
+1. Crisp and deep: every card gives the simple answer first and the depth behind it; cut anything that does not help in an interview.
+2. Say it out loud: testing yourself is the default reading mode, not an extra.
+3. Progress must be visible and honest: what is solid, what is shaky, what is due.
+4. Fast to resume: one tap to the next sheet or a random card.
 5. Works the same at a desk, at night and on a phone.
 
 ## Accessibility & Inclusion

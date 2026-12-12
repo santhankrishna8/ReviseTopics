@@ -75,6 +75,8 @@ assumptions (LINE): Linear relationship · Independent errors · Normal residual
 - Why MSE: it comes from assuming Gaussian noise (maximum likelihood), and it is smooth and easy to optimise. It punishes big errors heavily.
 - **Multicollinearity** (inputs strongly correlated) makes coefficients unstable: check **VIF**, drop or combine features, or use Ridge.
 ? What is multicollinearity and why does it matter? → Correlated features make the model unable to split credit between them, so coefficients swing wildly even though predictions stay fine. It hurts interpretation.
+? What is linear regression? → It predicts a number as a weighted sum of features plus a bias: ŷ = w·x + b. It is fitted by minimising mean squared error, in closed form (ordinary least squares) or by gradient descent. Assumptions: a linear relationship, independent errors, constant error variance, roughly normal residuals, and little multicollinearity.
+? Why is logistic regression a linear model if it uses a sigmoid? → Its decision boundary is linear: the sigmoid is applied to a linear combination of features, and the class switches where that linear score crosses zero.
 ! A line through the points that minimises squared misses.
 
 ## Logistic Regression
@@ -85,6 +87,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 ```
 - Despite the name, it is a **classifier**. The decision boundary is linear. Default threshold 0.5, but **tune it to the cost of errors**.
 ? How do you interpret a logistic regression coefficient? → Each +1 in the feature changes the log-odds by the coefficient; e raised to the coefficient is the odds ratio.
+? What is logistic regression? → A classifier that applies the sigmoid to a linear score to output a probability between 0 and 1: p = σ(w·x + b). It is trained with log loss (binary cross-entropy). A threshold (0.5 by default) turns the probability into a class. Despite the name, it is for classification.
 ! Linear score → sigmoid → probability.
 
 ## Decision Trees, Bagging and Boosting
@@ -123,6 +126,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 - **Batch** uses all data per step (slow, smooth), **stochastic (SGD)** uses one example (noisy), **mini-batch** uses a small batch (the standard).
 - Learning rate too big: the loss bounces or diverges. Too small: painfully slow or stuck. Use a **schedule** or an adaptive optimiser.
 ? Why mini-batches? → They are fast, fit in memory, and the noise helps escape poor spots, while still giving a good gradient estimate.
+? What is gradient descent? → An iterative method that moves parameters a small step (the learning rate) in the direction that reduces the loss fastest (the negative gradient). Batch uses all the data per step, stochastic uses one example, and mini-batch uses a small batch (the usual choice).
 ! Walk downhill in the fog, one step at a time.
 
 ## Loss Functions
@@ -158,6 +162,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 - **Encode** categories: one-hot for few values, target or frequency encoding for many (careful about leakage), embeddings for very many.
 - **Handle missing values** (impute, add an "is missing" flag) and **outliers**. Create useful features (ratios, time since, counts).
 - **Target leakage**: a feature that contains the answer or only exists after the outcome. Remove it.
+? Why scale features? → Gradient descent converges faster, and distance-based models (k-NN, SVM, k-means) and regularisation behave fairly only when features are on comparable scales. Use standardisation (z-score) or min-max, fitted on training data only.
 ! Garbage features, garbage model.
 
 ## Handling Imbalanced Data
@@ -181,6 +186,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 | Adjusted R² | R² penalised for extra features | Compare models with different feature counts |
 | MAPE | Average percentage error | Breaks near zero; use WAPE |
 ? Can R² be negative? → Yes, on held-out data when the model is worse than simply predicting the mean.
+? Name the regression metrics and when to use each. → MAE (mean absolute error): average size of error, in the target's units, robust to outliers. MSE: squares errors, so it punishes big errors, in squared units. RMSE: the square root of MSE, back in the target's units, still sensitive to big errors. R²: share of variance explained (1 is perfect, 0 is as good as predicting the mean). MAPE: percentage error, which breaks near zero.
 ! Pick the error that matches how the business feels pain.
 
 ## Confusion Matrix, Precision, Recall, F1
@@ -248,3 +254,23 @@ Accuracy = (40 + 930) / 1000 = 0.97     but "always predict negative" already sc
 - **Regularisation and LoRA**: low-rank adapters limit how much a model can change, a form of regularisation.
 - **Gradient descent and Adam** train every neural model, LLMs included.
 ! Classic ML is the vocabulary that LLM work is spoken in.
+
+### Interview Follow-ups
+
+## Follow-ups: ML Basics & Metrics
+? What is overfitting and how do you prevent it? → The model memorises noise in the training data, so it scores well on training data but badly on new data. Prevent it with more data, a simpler model, regularisation (L1/L2, dropout), early stopping, cross-validation and feature selection. Underfitting is the opposite: too simple to capture the pattern.
+? What is the F1 score? → The harmonic mean of precision and recall: 2PR / (P + R). It is high only when both are high, so it is a single number for imbalanced problems.
+? What is k-fold cross-validation? → Split the data into k folds, train on k−1 and validate on the remaining one, rotate k times and average. It gives a more reliable estimate than one split on small datasets. Use stratified folds for imbalanced classes and time-based splits for time series.
+? What is data leakage? → Information that would not be available at prediction time sneaking into training: future data, the target encoded in a feature, or scaling fitted on the whole dataset before the split. It gives great offline scores and poor production results.
+? What is a confusion matrix? → A table of predicted vs actual classes. For binary classification it holds TP, FP, FN and TN, and every classification metric is computed from it.
+
+## Follow-ups: ML Foundations
+? Parameter vs hyper-parameter? → Parameters are learned from data during training (weights, biases). Hyper-parameters are chosen before training and tuned on validation data (learning rate, regularisation strength, number of trees, k in k-NN).
+
+## Follow-ups: Regression Metrics
+? Why use adjusted R²? → Plain R² never decreases when you add features, even useless ones. Adjusted R² subtracts a penalty for the number of features, so it only rises if a new feature improves the fit more than chance.
+? Why is MAPE risky? → It divides by the actual value, so it explodes or is undefined when actuals are near or at zero. It also penalises over-forecasts and under-forecasts asymmetrically. WAPE or sMAPE are safer alternatives.
+
+## Follow-ups: Classification Metrics
+? Macro vs micro F1? → Macro averages per-class F1 equally, so rare classes weigh as much as common ones. Micro pools the counts across classes, so it reflects overall performance dominated by frequent classes.
+? What is calibration and why care? → Whether predicted probabilities match observed frequencies. You care when you act on the probability itself: thresholds, risk scores, or deciding when to escalate to a human. Fix it with Platt scaling or isotonic regression.

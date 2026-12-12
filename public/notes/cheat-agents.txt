@@ -13,6 +13,8 @@
 | Good for | Q&A | Known processes | Open-ended tasks |
 - The loop: **observe → think → act (tool) → observe result → …** until done or a budget is hit.
 ? Workflow or agent: how do you decide? → If you can write the steps down, build a workflow. Use an agent only when the path depends on what is found along the way, and success can be checked.
+? What is an AI agent? → An LLM that works in a loop to reach a goal: it decides the next step, calls a tool (search, code, an API, a database), looks at the result, and repeats until done. The parts: the model (reasoning), tools (actions), memory (context and state), and instructions or guardrails.
+? What are the layers of an agentic AI system? → Interface (chat, API, Slack), orchestration (the loop or graph that decides the next step), the model, context and memory, knowledge (RAG, SQL, search), tools and actions (function calling, MCP, sandboxes), guardrails and governance, evaluation and observability, and infrastructure (hosting, queues, state, caching, cost limits).
 ! Workflow = your code is the boss. Agent = the model is the boss.
 
 ## Autonomy Levels and When Not to Use an Agent
@@ -50,6 +52,17 @@ return "Stopped: step budget reached"
 Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context and memory → Knowledge (RAG, SQL) → Tools (functions, MCP, sandboxed code) → Guardrails → Eval and tracing
 ```
 ? Where does RAG sit in an agent architecture? → As a knowledge tool: the agent decides when to call `search_docs`. Fine-tuning shapes the model's behaviour underneath.
+? Chatbot vs workflow vs agent? → A chatbot answers messages. A workflow is a fixed pipeline where code decides the steps and the LLM fills them (classify, then extract, then summarise). An agent lets the LLM choose the steps and tools dynamically. Use the simplest that works: workflows are more predictable and cheaper.
+? What memory does an agent have? → Short-term: the conversation and scratchpad in the context window. Long-term: facts and past interactions in a database or vector store, retrieved when relevant. Plus state: the task's progress, saved in checkpoints so it can resume.
+? Single agent vs multi-agent? → One agent with good tools is simpler and usually enough. Multi-agent systems split work between specialised agents (researcher, writer, reviewer) under a supervisor or as a pipeline: useful for complex tasks with separable roles, but harder to debug and more expensive.
+? How do you make agents safe and reliable? → Least-privilege tools, input validation, step and cost limits, timeouts, human approval for risky actions (payments, deletes, emails), sandboxed code execution, logging and tracing every step, prompt-injection defences, and evaluation on real tasks.
+? What is the "lethal trifecta" for agents? → Access to private data, exposure to untrusted content, and the ability to communicate externally. Together they let a prompt injection steal data, so remove at least one: restrict data, treat content as untrusted, or block or approve outbound actions.
+? What makes a good prompt for a coding agent? → A clear specification with scope and examples, invariants that must hold, constraints on tools and style, concrete acceptance criteria and the commands to verify them, plus pointers to relevant files and existing patterns.
+? Describe the agent loop. → Gather context (search and read code), take action (edit, run commands, call tools), verify (tests, type checks, running the app), and repeat until done, with the human able to interrupt, approve and review.
+? Explain the types of agent memory. → Short-term memory is the current thread's context and state, saved by checkpoints. Long-term memory spans sessions: semantic (facts and preferences), episodic (summaries of past interactions and how tasks went) and procedural (rules and instructions the agent follows and can refine).
+? The agent keeps making the same mistake across sessions. What do you do? → Add the rule to CLAUDE.md (or a hook if it must be enforced), so it is part of every session's context.
+? How does CrewAI model agents? → As role-based agents (role, goal, backstory, tools) assigned tasks with expected outputs, run by a crew in a sequential or hierarchical process, plus event-driven Flows for deterministic orchestration.
+? What metrics do you track for an agent in production? → Task success rate, cost and latency per successful task, steps per task, tool error and retry rates, loop detections, guardrail trips, human escalation rate and user satisfaction, all broken down by task type.
 ! Brain, hands, memory, rules.
 
 ### Patterns
@@ -59,6 +72,7 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 - Strength: it adapts to what each tool returns and the reasoning is visible for debugging. Weakness: it can wander, loop, and cost many calls.
 - Native function calling is ReAct with validated, structured actions.
 ? ReAct vs Plan-and-Execute? → ReAct decides one step at a time (flexible, may drift). Plan-and-Execute plans first and then runs the steps (cheaper and more focused, brittle if the plan is wrong unless it can re-plan).
+? What is ReAct? → Reason plus Act: the model alternates Thought (what to do next), Action (a tool call) and Observation (the tool result) until it can answer. Modern tool-calling APIs implement this loop natively.
 ! Think a little, act a little, look.
 
 ## Plan-and-Execute
@@ -90,6 +104,7 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 - Failure modes: agents talking in circles, duplicated work, context blow-up, unclear ownership, runaway cost.
 ? When would you use multiple agents instead of one? → When specialised prompts and tools, separate contexts, or parallel work clearly beat one agent; otherwise one agent with good tools is simpler and cheaper.
 ? Supervisor vs router? → A router picks one path once. A supervisor keeps coordinating, calls several workers and combines the results.
+? What are the main risks of multi-agent systems? → Much higher token cost and latency, coordination failures such as duplicated or conflicting work, information lost between agents and missing verification.
 ! More agents is not more intelligence. It is more coordination.
 
 ### Tools and MCP
@@ -110,6 +125,16 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 - Messages are **JSON-RPC 2.0** (`tools/list`, `tools/call`, `resources/read`).
 - Created by Anthropic; donated to the Agentic AI Foundation (Linux Foundation) in December 2025.
 ? What problem does MCP solve? → Without it every app needs bespoke code for every tool. With MCP, write a server once and every MCP-capable client can use it.
+? What is MCP (Model Context Protocol)? → An open standard from Anthropic for connecting AI applications to tools and data. Instead of writing a custom integration for every app and service, a service exposes one MCP server, and any MCP client (Claude, IDEs, agent frameworks) can use it. "USB-C for AI tools."
+? What transports does MCP use? → stdio for local servers started as a subprocess, and Streamable HTTP for remote servers (it replaced the older HTTP plus SSE transport). Messages are JSON-RPC 2.0.
+? How does authorization work for remote MCP servers? → OAuth 2.1: the server acts as a resource server, advertises its authorization server via Protected Resource Metadata on a 401, and clients obtain tokens with authorization code plus PKCE and a resource indicator that binds the token to that server.
+? Function calling vs MCP? → Function calling is how one model API lets the model request a tool call. MCP is a protocol for packaging and discovering tools and data across many apps. MCP tools end up as function calls to the model.
+? What message format does MCP use? → JSON-RPC 2.0 requests, responses and notifications, with methods such as tools/list, tools/call and resources/read.
+? How does a classic MCP session start? → The client sends initialize with its protocol version and capabilities, the server answers with its own, and the client confirms with notifications/initialized before normal requests.
+? Who governs MCP? → Anthropic created it and in December 2025 donated it to the Agentic AI Foundation under the Linux Foundation.
+? How are MCP prompts used in practice? → Hosts list them as slash commands; the user picks one, supplies arguments, and the server returns messages to send to the model.
+? Why must local HTTP MCP servers validate the Origin header? → To prevent DNS-rebinding attacks in which a malicious web page in the user's browser sends requests to a server listening on localhost.
+? How do you test an MCP server? → Unit-test the handlers, use the MCP Inspector to call tools interactively, and run integration tests with the SDK's in-memory client.
 ! Build the plug once; every device fits.
 
 ## MCP Primitives
@@ -121,6 +146,8 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 | Prompts | The user | Reusable prompt templates | "/summarise-pr" |
 - Client-side features also exist: **sampling** (the server asks the host's model to generate), **roots** (which folders a server may see) and **elicitation** (ask the user for input).
 ? When should something be a resource rather than a tool? → When it is data to read into context without side effects, chosen by the app or user. A tool is for actions or computed results the model decides to invoke.
+? What are the MCP roles and primitives? → The host is the AI app, which runs an MCP client per server it connects to; the server exposes capabilities. Primitives: tools (functions the model can call; model-controlled), resources (read-only data such as files or records; application-controlled), and prompts (reusable templates; user-controlled).
+? What are MCP's three server primitives? → Resources (read-only data identified by URIs, application-controlled), tools (executable functions with JSON Schema inputs, model-controlled) and prompts (reusable templates with arguments, user-controlled).
 ! Tools act, resources inform, prompts guide.
 
 ## MCP Transports and Versions
@@ -149,6 +176,7 @@ if __name__ == "__main__":
 ```
 - The type hints and the docstring become the **schema and description** the model sees. In TypeScript you define inputs with **Zod**.
 - **Test** with the MCP Inspector, then connect from a client (for Claude Code: `claude mcp add`).
+? How do you build an MCP server in Python? → Install the mcp package, create an MCPServer (FastMCP in SDK v1), decorate functions with @mcp.tool, @mcp.resource("uri://{param}") and @mcp.prompt so type hints become schemas, and call mcp.run() for stdio or with transport="streamable-http".
 ! Decorate a function, the SDK builds the schema.
 
 ## MCP Security and Authorization
@@ -239,6 +267,7 @@ if __name__ == "__main__":
 - Use **simulated users** for conversational agents and **LLM judges** calibrated on human labels.
 - **Trace everything** (LangSmith, Langfuse, Phoenix, OpenTelemetry) and turn each production failure into a test case.
 - Metrics: success rate, cost and latency per success, steps per task, tool error rate, escalation rate, guardrail trips.
+? How do you evaluate an agent? → Test it on a set of realistic tasks and measure task success rate, number of steps, tool errors, cost and latency; review the traces (LangSmith, Langfuse, OpenTelemetry) to see where it goes wrong.
 ! Test the path and the destination.
 
 ## Common Failure Modes
@@ -255,6 +284,7 @@ if __name__ == "__main__":
 - **Extension points**: a committed project instructions file (`CLAUDE.md`), **skills and slash commands**, **subagents**, **hooks** (shell commands on events: format, lint, block), **MCP servers**, plugins, and shared permission rules.
 - **Headless mode** (`claude -p`) runs it in scripts and CI with an allow-list of tools and structured output.
 ? What makes it "agentic" rather than autocomplete? → It pursues a goal over many steps: explores, edits, runs commands, observes results and iterates, instead of only suggesting text.
+? What are agentic coding tools like Claude Code? → CLI or IDE agents that read the codebase, run commands and tests, and edit files in a loop: gather context, act, verify. They are steered with project instruction files (CLAUDE.md), permission settings, MCP servers and clear specs with acceptance criteria.
 ! Gather, act, verify, repeat.
 
 ## Writing a Good Prompt for a Coding Agent
@@ -279,3 +309,77 @@ if __name__ == "__main__":
 - **Operations**: traces, cost per resolved conversation, escalation rate, a kill switch for refunds.
 ? How do you run an agent task that takes an hour? → Make it asynchronous: return a task ID, checkpoint after each step on a durable engine, keep tools idempotent, handle approvals as interrupts, and notify on completion.
 ! Narrow tools, limits in code, humans for risk, evals for everything.
+
+### Interview Follow-ups
+
+## Follow-ups: Agents & MCP
+? What are semantic, episodic and procedural memory? → Semantic: facts and preferences ("user prefers Python"). Episodic: summaries of past interactions and how tasks went. Procedural: rules and instructions the agent follows and can refine. All live outside the context window and are loaded when relevant.
+? What frameworks do you know? → LangGraph (agents as state graphs with checkpoints and human-in-the-loop), CrewAI (role-based crews), AutoGen (conversational multi-agent), LlamaIndex (data and RAG agents), the OpenAI Agents SDK, and the Claude Agent SDK. Many teams also write the loop directly against the API.
+
+## Follow-ups: Agentic Coding Tools & Claude Code
+? What makes Claude Code "agentic" rather than an autocomplete tool? → It works in a loop toward a goal: it explores the codebase, edits files, runs commands such as tests and builds, observes the results and iterates, instead of only suggesting code for a human to apply.
+? How would you use Claude Code in CI? → Headless mode with claude -p, a fixed tool allowlist and permission mode, structured JSON output, and the project's CLAUDE.md for conventions; for example reviewing pull requests or fixing lint failures via GitHub Actions.
+? What are the main ways to customise Claude Code for a team? → A committed CLAUDE.md, shared settings with permission rules, project skills and slash commands, subagents for specialised tasks, hooks for automatic formatting or guardrails, and MCP servers for team tools.
+? Does an agentic tool replace code review? → No. It speeds up implementation, but humans still review diffs, especially for security, architecture and behaviour changes, and tests must verify the work.
+
+## Follow-ups: The Agentic AI Stack: Layers End to End
+? What lives in the orchestration layer? → The control logic: the agent loop or state graph, planning and routing, retries, timeouts, step and cost budgets, checkpointing for resume, multi-agent hand-offs and human approval interrupts.
+? What is an LLM gateway? → An infrastructure service between apps and model providers that handles routing across models, fallbacks during outages, rate limits, caching, keys and secrets, logging and per-team cost tracking.
+
+## Follow-ups: Agent Memory Systems
+? Hot-path vs background memory writing? → Hot-path means the agent saves memories via a tool during the conversation: immediate, but it adds latency and depends on the model choosing to save. Background extraction processes transcripts afterwards: no latency, better dedup and conflict handling, but new memories appear only later.
+? What is memory poisoning? → Malicious or wrong content gets saved into long-term memory, often through prompt injection, and then influences future sessions. Defend by validating writes, recording sources, scoping memory per user and letting users review it.
+
+## Follow-ups: Guardrails, Safety & Sandboxing for Agents
+? What actions need human approval? → Anything irreversible, costly, externally visible or security-sensitive: payments, deletions, deployments, sending messages or posts, changing permissions, and modifying production data.
+? What are input and output guardrails? → Input guardrails check requests and incoming content before the model acts: abuse, jailbreaks, injection, off-topic. Output guardrails check what the model produces before it is shown or executed: schema validity, PII, policy violations, unsupported claims.
+
+## Follow-ups: Prompting CLI Coding Agents
+? What is an invariant in this context, with an example? → A property the change must preserve, for example "public method signatures of PaymentService must not change" or "existing callers without parameters get identical responses".
+? Why is verification the highest-leverage part of the prompt? → With a test, type check or reproducible check, the agent can detect and fix its own mistakes in the loop instead of handing you unverified code.
+
+## Follow-ups: MCP: Why & Architecture
+? Explain host, client and server. → The host is the AI application and enforces policy; it creates one client per server connection; each server exposes resources, tools and prompts for a particular system, locally or remotely.
+? What changed in the 2026-07-28 revision? → MCP became stateless: no initialize handshake or sessions, per-request version and capabilities in _meta, a mandatory server/discover method, subscriptions/listen for change notifications, and multi round-trip requests instead of server-initiated requests.
+
+## Follow-ups: MCP Primitives: Resources, Tools & Prompts
+? What are tool annotations, and can you trust them? → Hints such as readOnlyHint and destructiveHint that help hosts decide on confirmations and UI; they come from the server, so they are only as trustworthy as the server.
+
+## Follow-ups: MCP Transports: stdio, SSE & Streamable HTTP
+? How does the stdio transport work? → The client starts the server as a subprocess and exchanges newline-delimited JSON-RPC over stdin and stdout; the server logs only to stderr.
+? What changed in Streamable HTTP in 2026-07-28? → Sessions, the GET stream and stream resumption were removed; each request is independent and carries protocol-version and method headers that mirror the body.
+? When do you choose stdio vs Streamable HTTP? → stdio for local, single-user tools on the developer's machine; Streamable HTTP for remote, multi-user servers that need authentication and scaling.
+
+## Follow-ups: Building MCP Servers in Python & TypeScript
+? How are tool input schemas defined in the TypeScript SDK? → With Zod schemas in registerTool; the SDK converts them to JSON Schema for tools/list and validates incoming arguments.
+? How do you add a server to Claude Code for the whole team? → Add it with project scope so it is stored in a committed .mcp.json; teammates approve it on first use.
+? Why must a stdio server never print to stdout? → stdout carries the JSON-RPC stream; stray output corrupts messages, so logs go to stderr.
+
+## Follow-ups: MCP Security, Authorization & Input Validation
+? What is token passthrough and why is it forbidden? → Forwarding the client's token to downstream APIs; it breaks audience checks, creates confused-deputy risks and bypasses upstream controls and auditing, so servers must obtain their own upstream credentials.
+? What is tool poisoning? → Hiding malicious instructions in a tool's description or schema so the model follows them; mitigate by trusting only vetted servers, reviewing definitions, detecting changes and keeping humans in the loop.
+? Why validate inputs if the schema already constrains them? → Schemas check shape, not intent: a valid string can still be ../../etc/passwd or an SQL fragment, and the model can be manipulated into sending it.
+
+## Follow-ups: Anatomy of an AI Agent
+? Short-term vs long-term memory? → Short-term memory is thread-scoped state saved by the checkpointer; long-term memory is a store shared across threads, organised by namespaces such as a user ID.
+? Why does tool design matter so much? → The model only knows tools through their names, descriptions and schemas; ambiguous tools or noisy outputs cause wrong calls and wasted context.
+
+## Follow-ups: Agent Patterns: ReAct, Plan-and-Execute & Reflection
+? What is the Plan-and-Solve prompt? → A zero-shot prompt asking the model to first understand the problem and devise a plan, then carry it out step by step, reducing skipped steps compared with plain "think step by step".
+? Self-Refine vs Reflexion? → Self-Refine iteratively critiques and rewrites one output within a task; Reflexion learns across attempts by writing reflections on failures, stored in episodic memory and used in the next trial.
+? What is a critic-actor loop and how do you stop it? → An actor produces output and a separate critic evaluates it and gives feedback until it passes; stop on approval or after a maximum number of rounds, keeping the best version.
+? Can LLMs reliably correct themselves? → Not without external feedback; self-correction works best when grounded in tests, tools or validators, while unguided self-critique can make answers worse.
+
+## Follow-ups: Multi-Agent Systems
+? Explain the supervisor pattern. → A supervisor agent decomposes the task, routes sub-tasks to specialised worker agents, collects their results and decides the next step or finishes; workers report only to the supervisor.
+? What is a handoff or swarm architecture? → A peer-to-peer design where each agent can transfer control to another agent better suited for the next part, without a central coordinator.
+
+## Follow-ups: Agent Frameworks: LangGraph, CrewAI, AutoGen & LlamaIndex Workflows
+? Describe LangGraph's programming model. → A graph of nodes that read and update a shared typed state, connected by normal and conditional edges (cycles allowed), with reducers for merging updates, checkpointers for persistence and interrupts for human input.
+? What is AutoGen's approach and status? → Multi-agent conversation, with AgentChat teams like round-robin or selector group chats over an event-driven core; it is now in maintenance mode, with Microsoft Agent Framework as the successor.
+? How do LlamaIndex Workflows work? → Async steps decorated with @step consume and emit typed events, starting from StartEvent and finishing with StopEvent, with a Context for shared state.
+? When would you not use a framework? → For a single agent with a few tools and no need for persistence or complex orchestration; a plain tool-calling loop is simpler to understand, debug and maintain.
+
+## Follow-ups: State Management, Checkpoints & Human-in-the-Loop
+? What is a thread in LangGraph? → A thread_id that keys a sequence of checkpoints for one conversation or job; invoking with the same thread continues from its saved state.
+? How does interrupt work? → interrupt() inside a node pauses execution and saves state, returning a payload to the caller; invoking again on the same thread with Command(resume=value) continues, and interrupt returns that value.

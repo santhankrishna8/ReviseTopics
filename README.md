@@ -1,7 +1,7 @@
 # ReviseNotes
 
-Interview revision notes for Java Full Stack, Angular Frontend and AI Engineer roles, as an Angular app.
-Every topic is always listed in the sidebar.
+Interview cheat sheets for Java Full Stack, Angular Frontend and AI Engineer roles, as an Angular app.
+Every sheet is one file of crisp **cards**; there is no long-form material.
 
 ```bash
 npm install
@@ -9,26 +9,38 @@ npm start          # http://localhost:4200
 npm run build      # output in dist/revise-notes/browser
 ```
 
-## How to study a topic
+## What a card looks like
 
-1. **Interview Basics** (the first sheet, marked with a star): the questions every interview opens with. Turn on
-   Quiz mode and answer each one out loud before you reveal it.
-2. **Cheat sheet**: the one-page version, linked under the topic. All cheat sheets are also listed together in
-   the **Cheat Sheets** group at the bottom of the sidebar.
-3. **Detailed sheets**: only for what an interviewer digs into.
+Each card is built to be said out loud in an interview:
 
-Do step 1 for every topic before going deeper. Start each session with **Most Asked Questions**
-(`public/notes/missed.txt`); add new tricky questions there as they come up.
+1. **Lead** (large text): the plain-English answer you say first.
+2. **Depth**: bullets on how it works, why, and the trade-offs, plus code, tables or diagrams.
+3. **Follow-ups** (the "Asked" chips): what the interviewer asks next, with the one-line answer.
+4. **Remember**: a hook or mnemonic.
+
+## How to study
+
+- Read a sheet top to bottom the day before; use the right-hand **On this sheet** list (or the part chips on a phone)
+  to jump around.
+- Turn on **Self-test** to hide the answers on every card: say the card out loud, then reveal it. When you finish a
+  sheet, rate it **Shaky / OK / Solid**. Shaky sheets come back sooner in **Due for revision** (2, 7 and 21 day gaps).
+- **Random card** (`r`) opens a card from any sheet with its answer hidden, weighted towards sheets you rated Shaky.
+- Search (`Ctrl/⌘ K`) covers every sheet, card and follow-up question. `j` / `k` jump to the next / previous sheet.
+- Start each session with **Most Asked Questions** (`public/notes/missed.txt`); add new tricky questions there.
+- Each sheet's last parts hold the **Interview Follow-ups**: short question and answer drills grouped by topic.
 
 ## Eval harness
 
-`examples/eval-harness/` is a runnable Python LLM eval (OpenAI SDK) that the **LLM Evals** topic walks through:
+`examples/eval-harness/` is a runnable Python LLM eval (OpenAI SDK) that the **LLM Evals** cheat sheet walks through:
 tagged datasets, code graders, an LLM judge, baselines and a CI gate. See its README; `--mock` runs it with no API key.
 
-## Adding a topic
+## Adding or editing a sheet
 
-1. Write `public/notes/<id>.txt` in the notes format described at the top of `src/app/notes.ts`.
-   Give the Interview Basics sheet the id `b` (`# b | Interview Basics | ... | ★ Interview Basics`).
-2. List it in a group in `src/app/topics.ts`.
+1. Write `public/notes/<id>.txt` in the format described at the top of `src/app/notes.ts`:
+   `# 01 | Title | summary | short name`, then `### Part`, `## Card`, `> lead`, `- bullet`,
+   `? Question → answer`, `! hook`, `| table |` rows and fenced code blocks.
+2. List the id in a group in `src/app/topics.ts`. The sidebar and "next sheet" follow that order.
+3. Bump the cache name in `public/sw.js` so installed copies pick up the new notes.
 
-Progress ("Mark complete", Shaky/OK/Solid ratings) is saved in the browser (localStorage), per device.
+Progress (your sheet ratings) is saved in the browser (localStorage) per device. Use **Export** / **Import**
+in the sidebar to move it to another device.

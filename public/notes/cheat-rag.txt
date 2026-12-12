@@ -8,6 +8,23 @@
 - Cheaper and faster to update than fine-tuning: change a document and re-index it, no training run.
 - The model is only as good as what you retrieve: **if the right chunk never reaches the prompt, no model can answer.**
 ? RAG or fine-tuning for a company knowledge base? → RAG. Knowledge changes, needs citations and permissions. Fine-tune only for style or format, and combine if needed.
+? What is Adaptive RAG? → A router (usually a small classifier or an LLM call) sends each query down the cheapest path that can answer it: no retrieval for simple or general questions, single-step retrieval for normal lookups, and multi-step or agentic retrieval for complex ones.
+? Walk me through a RAG pipeline. → Ingestion (offline): load documents, clean them, split into chunks, embed each chunk, and store the vectors with metadata (source, page, date). Query (online): embed the question, retrieve the top-k similar chunks (optionally hybrid plus re-ranking), build a prompt with those chunks and instructions to answer only from them with citations, and generate the answer.
+? How do you evaluate a RAG system? → Separately for retrieval and generation. Retrieval: context precision and recall, hit rate, MRR (is the right chunk found and ranked high?). Generation: faithfulness (is the answer supported by the context?), answer relevance and correctness. Tools: Ragas, TruLens, LLM-as-judge, on a labelled question set.
+? RAG vs fine-tuning? → RAG adds knowledge at query time: easy to update, gives citations, good for facts that change. Fine-tuning changes the model's behaviour, style or format and is poor at adding facts. They combine well: fine-tune for format, RAG for knowledge.
+? Why does RAG give wrong answers? → The right chunk was never retrieved (bad chunking, embeddings, or a missing keyword search), it was retrieved but ranked too low, the context was too noisy, the document is outdated, or the model ignored the context. Debug retrieval first.
+? How do you handle permissions in RAG? → Store tenant and ACL metadata on every chunk and filter by the caller's identity inside the vector query (pre-filter, never after generation). Treat retrieved text as untrusted (indirect prompt injection), strip or mask PII at ingestion, keep an audit log of what was retrieved, and support deletion (right to be forgotten) by document ID.
+? What does "approximate" cost you in RAG? → Occasionally missing a relevant chunk; usually acceptable at 95%+ recall, and reranking over a slightly larger candidate set compensates.
+? What is RAG and what problems does it solve? → Retrieving relevant documents at query time and adding them to the prompt so the LLM answers from them; it addresses knowledge cutoffs, private data, hallucinations, citations and access control.
+? Walk through a RAG query end to end. → Rewrite the question if needed, embed it with the same model as the corpus, retrieve the top-k chunks with metadata filters, optionally rerank, insert numbered chunks into a prompt that requires grounded, cited answers, generate at low temperature, and return the answer with sources.
+? What is Corrective RAG (CRAG)? → A light evaluator grades the retrieved documents as correct, incorrect or ambiguous. Correct documents are refined (irrelevant strips removed). Incorrect ones are thrown away and the system falls back to web search. Ambiguous cases use both. It stops bad retrieval from silently producing a confident wrong answer.
+? What is Self-RAG? → A model trained to emit reflection tokens: whether to retrieve at all, whether each passage is relevant, whether its answer is supported by the passage, and how useful the answer is. It retrieves on demand and critiques itself. In practice, teams copy the idea with prompt-based graders rather than the trained model.
+? How do you cut RAG latency? → Stream the answer. Run the embedding and BM25 searches in parallel. Cache embeddings, frequent answers (semantic cache) and the static prompt prefix (prompt caching). Retrieve fewer, better chunks (re-rank, then send 3–5). Use a smaller model for query rewriting and grading. Skip retrieval with a router when it is not needed.
+? What do you monitor in production RAG? → Retrieved chunk IDs and scores, the share of "no answer" responses, faithfulness and relevance sampled with an LLM judge, user thumbs up or down, latency per stage, tokens and cost per query, and index freshness. Feed failures back into the test set.
+? How does Corrective RAG decide to search the web? → Its retrieval evaluator scores each retrieved document's relevance. If all of them score as incorrect, it discards them and runs a web search with a rewritten query. If the result is ambiguous, it combines refined local documents with web results.
+? What is Speculative RAG? → A small specialist model drafts several answers in parallel, each from a different subset of the retrieved documents. A large generalist model then verifies and picks the best draft. This cuts latency and improves accuracy compared with one big model reading everything.
+? When is CAG better than RAG? → When the knowledge is small enough to fit in the context window, rarely changes and has no per-user permissions. Then preloading and caching it avoids retrieval errors and gives low latency on cache hits.
+? How do you defend RAG against indirect prompt injection? → Mark retrieved content as untrusted data with delimiters, keep the chatbot's tools low-risk, require approval for actions, sanitise documents at ingestion, and monitor outputs. No single defence is complete.
 ! Open-book exam: look it up, then answer.
 
 ## The Two Pipelines
@@ -25,6 +42,13 @@ QUERY   question → rewrite/route → hybrid search (with permission filter) �
 - A **bi-encoder** embeds the query and each document **independently**, so document vectors are precomputed and search is fast.
 - Embeddings capture **meaning, not exact words**: weak on IDs, codes, negation and rare names, which is why we add keyword search.
 ? Why not just keyword search? → Keywords miss paraphrases and synonyms; embeddings find them. Keywords catch exact terms and IDs that embeddings blur. Use both.
+? What is an embedding? → A list of numbers (a vector, e.g. 1536 dimensions) that represents the meaning of a text. Texts with similar meaning get vectors close together, so "reset my password" and "forgot login" end up near each other even with no shared words. Made by embedding models (OpenAI text-embedding-3, BGE, Cohere, sentence-transformers).
+? How are embedding models trained? → Usually with contrastive learning on pairs of related texts: related pairs are pulled together and unrelated or hard-negative texts pushed apart, so distance reflects semantic relatedness.
+? text-embedding-3-small vs text-embedding-3-large? → Small gives 1,536-dimensional vectors cheaply and is good enough for most retrieval; large gives 3,072 dimensions and higher accuracy at higher cost and storage. Both can be shortened with the dimensions parameter.
+? What happens when you switch embedding models? → Old and new vectors live in different spaces, so you must re-embed everything into a new index, evaluate it against the old one, and switch over atomically. You cannot mix them.
+? How much does embedding cost? → Cost = total tokens ÷ 1M × price per 1M tokens. Example: 10M chunks × 500 tokens = 5B tokens. At $0.02 per 1M (text-embedding-3-small) that is about $100, at $0.13 (3-large) about $650, and batch APIs halve it. Embedding is usually a one-off cost. Storage and query serving are the ongoing costs.
+? Is embedding the expensive part of RAG? → Usually not. Embedding a corpus once is often tens to hundreds of dollars, and query embeddings cost cents. The recurring costs are LLM generation tokens, vector DB hosting (RAM), re-ranking calls and LLM-based enrichment.
+? When would you fine-tune an embedding model? → When the domain vocabulary is unusual and evaluation shows general models miss relevant passages even after hybrid search and re-ranking. Train on query-passage pairs (synthetic is fine) with hard negatives, and re-evaluate.
 ! Meaning becomes position in space; near means similar.
 
 ## Similarity: Cosine, Dot Product, L2
@@ -37,6 +61,7 @@ QUERY   question → rewrite/route → hybrid search (with permission filter) �
 - Most modern embedding models output **normalised** vectors, so **cosine = dot product** and L2 gives the same ranking. Use the metric the model was trained with.
 - In pgvector: `<=>` cosine distance, `<->` L2, `<#>` negative inner product.
 ? Why do cosine and Euclidean give the same ranking for normalised vectors? → For unit vectors ‖a−b‖² = 2 − 2·cos(a,b), so smaller distance means higher cosine.
+? Cosine similarity vs dot product? → Cosine measures only the angle; dot product also scales with vector lengths. For unit-length vectors they are identical, and dot product is cheaper.
 ! Same direction means same meaning.
 
 ## Choosing an Embedding Model
@@ -47,6 +72,7 @@ QUERY   question → rewrite/route → hybrid search (with permission filter) �
 - **Fine-tune** an embedding model when jargon is heavy: train on (query, relevant passage, hard negative) triples.
 - **Changing the model means re-embedding everything** (vectors from different models are not comparable). Build a new index and switch over.
 ? Walk me through choosing a model for a multilingual support bot. → Need multilingual quality, so test BGE-M3 and a multilingual API model on real tickets in each language, compare Recall@10, latency and cost, then pick.
+? How do you choose an embedding model? → Shortlist from the MTEB retrieval leaderboard, then test on your own question set. Weigh retrieval quality, language coverage, max input length, dimensions (storage and speed), price or self-hosting cost, latency, data-residency rules and domain fit (code, legal, finance). Good defaults: OpenAI text-embedding-3-small (cheap), Cohere or Voyage (strong retrieval), BGE-M3 or Qwen3-Embedding (open, self-hosted, multilingual).
 ! Test on your queries, not the leaderboard.
 
 ## Cost and Storage Math
@@ -69,6 +95,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 - Brute force is fine up to **hundreds of thousands** of vectors, or when exactness matters.
 - ANN trades a little **recall** for a lot of speed. Measure it as **recall@k against brute-force results** plus latency and memory.
 ? When is brute force fine? → Small collections (under ~100k to 1M vectors), or when you filter down to a small candidate set first.
+? Exact vs approximate nearest neighbour? What is HNSW? → Exact search compares the query with every vector: perfect but slow at scale. ANN trades a little recall for big speed. HNSW is the most used ANN index: a layered graph you walk from coarse to fine levels to reach the nearest vectors quickly.
 ! Don't scan the library; use the catalogue.
 
 ## HNSW (the Default ANN Index)
@@ -98,6 +125,10 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 | Prototype or notebook | Chroma, FAISS |
 - A vector DB adds over a raw index like FAISS: **persistence, updates and deletes, metadata filtering, replication, access control and an API**.
 ? pgvector or a dedicated vector DB? → Start with pgvector if you already run Postgres (one system, transactions, SQL filters). Move to a dedicated engine when scale, filter complexity or latency demands it.
+? What is a vector database? Name some. → A store that indexes vectors for fast nearest-neighbour search, with metadata filtering. Examples: Pinecone, Qdrant, Weaviate, Milvus, Chroma, and PostgreSQL with pgvector (good when you already run Postgres).
+? Why use a vector database instead of Faiss? → Faiss is an index library; a vector database adds persistence, upserts and deletes, metadata filtering, scaling, replication, access control and APIs.
+? Which vector database would you pick? → Already on Postgres and under ~10–50M vectors: pgvector. Want zero operations: Pinecone serverless. Want open source with strong filtering and quantization: Qdrant. Want built-in hybrid search: Weaviate. Billions of vectors: Milvus or Zilliz. Already run Elasticsearch or OpenSearch: use their kNN plus BM25. Prototyping: Chroma or FAISS. Cheap, large, cold data on object storage: turbopuffer or LanceDB.
+? How do you estimate vector database memory? → Vectors × dimensions × 4 bytes for float32, plus roughly 20–50% for the HNSW graph and metadata. Example: 10M × 1024 dims ≈ 41 GB raw, so ~55 GB. Quantization or fewer dimensions shrink it.
 ! Pick the least new infrastructure that meets your scale.
 
 ## Metadata Filtering Done Right
@@ -116,6 +147,10 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 - Always **prepend the document title and heading path** to every chunk, and attach metadata.
 - Chunk by **structure** (headings, functions, whole tables) before chunking by size.
 ? Why does chunk size matter? → It sets the trade-off between precision (small) and context (large). Embeddings of long chunks average many topics and match nothing well.
+? What is chunking? How do you choose the size? → Splitting documents into pieces small enough to retrieve precisely but big enough to keep meaning: often 300–800 tokens with 10–20% overlap so ideas are not cut in half. Split on structure (headings, paragraphs) with recursive splitting; tune by evaluating retrieval.
+? What is semantic chunking? → Semantic chunking only chooses boundaries using embedding similarity between sentences. Proposition chunking uses an LLM to rewrite the text into atomic, self-contained facts. It is more precise for fact lookups, but much more expensive at ingestion.
+? How do you chunk tables and code? → Keep tables whole (converted to Markdown with a caption) and split code along function or class boundaries with language-aware splitters.
+? Why use deterministic chunk IDs? → So re-ingesting a document updates its chunks instead of duplicating them; combined with deleting old chunks per document, the index stays consistent.
 ! Each chunk should answer one question on its own.
 
 ## Chunking Strategies
@@ -131,6 +166,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 | Proposition | LLM rewrites text into atomic facts | High-precision QA |
 | Agentic | An LLM chooses boundaries | Small, high-value corpora |
 ? How would you chunk a codebase? → By syntax: one function or class per chunk with its file path and signature, plus a docstring or summary, not by character count.
+? Name the chunking strategies and when to use each. → Fixed-size with overlap (fast baseline). Recursive character (default for prose). Structure-aware (split on Markdown or HTML headings, code by function, keep tables whole). Semantic (cut where sentence similarity drops). Parent-child or small-to-big (search small, return the parent). Sentence-window (return neighbours of the hit). Proposition (LLM rewrites text into atomic facts). Late chunking (embed the whole document, then pool per chunk). Contextual retrieval (LLM prepends a short context to each chunk).
 ! Match the chunk to the shape of the content.
 
 ## Contextual Retrieval and Late Chunking
@@ -149,6 +185,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 - **Scale**: queue-based workers, batch embedding calls, retry, and idempotent writes.
 ? How do you handle document updates and deletions? → Hash each chunk, re-embed only changed ones, upsert by stable ID, and delete by doc_id. A model change means a full re-embed into a new index (blue/green swap).
 ? How would you ingest 2 million mixed PDFs with tables and scans? → Layout parser with OCR fallback, tables to structured text, queue plus parallel workers, quality sampling per document type, and metrics on parse failures.
+? What are the stages of an ingestion pipeline? → Load documents, extract text (OCR and layout parsing as needed), clean and deduplicate, chunk, embed, and upsert vectors with text and metadata into the store.
 ! Treat ingestion like a data pipeline, not a script.
 
 ### Retrieval
@@ -160,6 +197,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 - **RRF (Reciprocal Rank Fusion)** merges ranked lists by rank, not score: `score = Σ 1 / (60 + rank)`. No score normalisation needed.
 - **SPLADE** is learned sparse expansion; **ColBERT** (late interaction) keeps one vector per token and scores with **MaxSim**: more accurate, much bigger index.
 ? Why is hybrid the default? → Dense and sparse fail in different places. Fusing them lifts recall for little cost.
+? Dense vs sparse retrieval? → Sparse (BM25, TF-IDF) matches exact terms through an inverted index and excels at identifiers and rare words; dense embeds meaning and handles synonyms and paraphrases but misses exact tokens.
 ! Words and meaning, merged by rank.
 
 ## Query Transformation
@@ -178,6 +216,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 - Tools: BGE-Reranker (open), Cohere Rerank, Voyage rerank, or an LLM as a judge for small candidate sets.
 - Costs latency (about 100 to 400 ms) and money; cache and limit the candidate count.
 ? Why not use the cross-encoder for the whole search? → It must run the model once per query-document pair, so searching millions of documents would take forever. Bi-encoder for recall, cross-encoder for precision.
+? What is re-ranking? → After fast retrieval of, say, the top 50 chunks, a cross-encoder model (Cohere Rerank, BGE reranker) scores each chunk together with the question more accurately and keeps the best 5. It is slower per item but much more precise.
 ! Cast a wide net, then inspect the catch closely.
 
 ## Filtering, Diversity and Compression
@@ -206,6 +245,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 | Multimodal | Images, tables, PDFs (OCR plus captions, or page-image retrieval like ColPali) |
 | CAG | Preload a small static corpus into context with prompt caching, no retriever |
 ? Naive vs advanced RAG? → Naive does one vector search and stuffs the results. Advanced improves each step: query rewriting, hybrid search, re-ranking and compression.
+? What are the main types of RAG? → Naive RAG (embed, retrieve top-k, stuff into the prompt). Advanced RAG (adds query rewriting, hybrid search, re-ranking and compression). Modular RAG (swappable modules such as routing, memory and search). Agentic RAG (an agent decides when, where and how often to retrieve). Self-RAG and Corrective RAG (the system grades its own retrieval and answer and fixes them). GraphRAG (retrieves through a knowledge graph). Multimodal RAG (images, tables, PDFs as pages). There is also Cache-Augmented Generation, which skips retrieval for small, static corpora.
 ! Start naive, add the next stage only when the eval shows the need.
 
 ## Agentic RAG
@@ -214,6 +254,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 - Control cost: **max steps**, a token and time budget, **stop when no new information** is found, and cache results.
 - Do **not** use it for simple lookups: more calls, more latency, more failure paths.
 ? How do you stop an agentic RAG loop from running forever? → A hard step cap, a budget, repeated-query detection, and a fallback answer ("I could not find it") when progress stalls.
+? What is Agentic RAG? → Retrieval becomes a tool that an agent calls in a loop. The agent decides whether retrieval is needed, picks a source (vector store, SQL, web, API), rewrites the query, reads the results, and searches again if they are not enough. It handles multi-hop questions, at the cost of more latency, tokens and less predictability.
 ! A researcher who keeps digging, with a deadline.
 
 ## Corrective and Self-Reflective RAG
@@ -230,6 +271,9 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 - **Local search**: start from entities in the question and walk their neighbourhood. **Global search**: answer from community summaries, map-reduce style.
 - Pros: relationship and big-picture questions. Cons: **expensive indexing** (many LLM calls), more complexity, harder to update.
 ? When would you use GraphRAG? → Corpora where entities and their relationships matter (investigations, research, org structures) or where users ask corpus-wide summary questions.
+? How does Microsoft GraphRAG index documents? → It chunks text, uses an LLM to extract entities, relationships and claims, builds a graph, detects hierarchical communities with Leiden, and writes LLM summaries for each community.
+? Local vs global search in GraphRAG? → Local search starts from entities relevant to the query and gathers their neighbourhood and source text; global search map-reduces over community summaries to answer questions about the whole corpus.
+? When is GraphRAG worth the cost? → For multi-hop, relationship-heavy or corpus-wide questions; for simple fact lookup, hybrid vector RAG is cheaper and enough.
 ! Vectors find passages; graphs find connections.
 
 ## Long Context and CAG
@@ -238,6 +282,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 - **CAG (cache-augmented generation)**: preload a **small, static** corpus into the prompt and use **prompt caching**. No retriever to maintain.
 - Use **RAG** when data is large, changing, permissioned or needs citations. Use **CAG** for a small stable knowledge base.
 ? A 1M-token model exists. Why still use RAG? → Sending everything on every call is slow and expensive, quality falls in long contexts, and you still need citations, freshness and permissions.
+? RAG vs long context vs CAG? → Long context: put whole documents in the prompt. Simple, but cost and latency grow with every token, and models miss facts in the middle. CAG (Cache-Augmented Generation): preload a small, stable corpus into the prompt once and reuse the KV / prompt cache. RAG: retrieve only what is needed. Scales to millions of documents, supports permissions and citations. Use RAG when the corpus is big, changing or permissioned.
 ! Long context is a bigger desk, not a better filing system.
 
 ### Evaluation
@@ -254,6 +299,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 | nDCG@k | Graded relevance with a position discount (higher ranks count more) |
 - **MRR** fits "one right answer" tasks. **nDCG** captures graded relevance and ordering that recall ignores.
 ? Recall@5 is low but Recall@50 is high. What do you do? → The right chunks are found but ranked badly: add or tune a re-ranker, improve hybrid weights. If Recall@50 is also low, it is a finding problem: fix parsing, chunking, embeddings or add BM25.
+? Which metrics measure retrieval? → Hit rate@k (was any relevant chunk in the top k?). Recall@k (share of all relevant chunks found). Precision@k (share of the top k that are relevant). MRR (mean of 1 / rank of the first relevant hit). nDCG@k (rewards relevant items ranked higher, supports graded relevance). MAP (mean of average precision). For RAG, also context precision and recall from Ragas.
 ! Low at 50 = find better. High at 50, low at 5 = rank better.
 
 ## Generation Metrics (Ragas, TruLens)
@@ -273,6 +319,7 @@ shrink         = fewer dimensions (Matryoshka) · int8 (÷4) · binary (÷32, th
 - Run it on **every change** (chunking, model, prompt, parameters). Slice by question type to see what regressed.
 - **Launch gate**: target scores on retrieval and faithfulness, low no-answer errors, latency and cost within budget, plus a reviewed sample of real traffic.
 ? How do you know the system is good enough to launch? → It meets agreed thresholds on a representative golden set, passes security and permission tests, and has monitoring and a feedback loop in place.
+? How do you build a retrieval test set? → Collect real user questions (or generate synthetic ones from chunks with an LLM, then filter them). Label which chunk IDs answer each question. Include unanswerable, multi-hop and keyword-heavy cases. Then measure Recall@k and MRR for each change to chunking, embeddings or ranking. 100–300 labelled questions is a solid start.
 ! No eval set, no claims.
 
 ### Production and Design
@@ -315,3 +362,125 @@ typical budget   rewrite 300–800 ms (optional) · embed 50–150 · vector sea
 - **Trade-offs**: quality vs latency vs cost; simple RAG vs agentic; managed vs self-hosted.
 ? How would you scale this to 100M documents? → Shard and replicate the index, use IVF-PQ or quantised HNSW, tiered storage for cold data, metadata partitioning, async ingestion, and caching hot queries.
 ! Requirements first, numbers second, then the pipeline.
+
+### Interview Follow-ups
+
+## Follow-ups: Embeddings & RAG
+? How do you measure similarity between embeddings? → Cosine similarity (the angle between vectors, -1 to 1) is the most common. Dot product is the same as cosine for normalised vectors. Euclidean (L2) distance is also used. Use the metric the embedding model was trained for.
+? Keyword vs semantic vs hybrid search? → Keyword search (BM25) matches exact words: great for names, codes and ids. Semantic search matches meaning through embeddings: great for paraphrases. Hybrid runs both and merges the results (Reciprocal Rank Fusion), and is usually the best default.
+? What is top-k? → How many chunks you retrieve and pass to the model. Too few misses the answer; too many adds noise and cost. Typical: retrieve 20–50, re-rank, send 3–8.
+? How do you improve the query itself? → Rewrite follow-ups into standalone questions using the chat history, generate several query variants (multi-query), or have the model write a hypothetical answer and embed that (HyDE). Add metadata filters (date, product, user permissions).
+
+## Follow-ups: What Embeddings Are
+? What is a bi-encoder? → A model that embeds queries and documents separately into the same space, so document vectors can be precomputed and searched with nearest-neighbour indexes.
+? Where do embeddings fail? → Exact identifiers, rare terms, negation, numbers, and long texts compressed into one vector; hybrid search with keywords and chunking address this.
+? Can you compare embeddings from two different models? → No. Each model has its own vector space; queries and documents must use the same model, and changing models means re-embedding the corpus.
+
+## Follow-ups: Embedding Models: OpenAI, Sentence-Transformers & BGE
+? Why use Sentence-Transformers or BGE instead of OpenAI? → Self-hosting means no per-token cost, data never leaves your infrastructure, offline use and fine-tuning are possible; the trade-off is running GPU or CPU inference yourself.
+? What is bge-m3? → A multilingual BGE model with long (8K-token) input that produces dense, sparse and multi-vector representations, so one model can power hybrid retrieval.
+? Do OpenAI embeddings need normalising? → No. They are returned with unit length, so cosine similarity and dot product give the same ranking.
+
+## Follow-ups: Similarity Metrics
+? Which metric should you use for OpenAI embeddings? → Cosine or, equivalently and faster, dot product, because the vectors are normalised to length 1.
+? Can you use a fixed similarity threshold like 0.8 everywhere? → No. Score distributions differ by model and domain; calibrate thresholds on labelled examples.
+? What does cosine distance mean in pgvector? → The <=> operator returns 1 minus cosine similarity, so ordering ascending by it returns the most similar rows first.
+
+## Follow-ups: Exact KNN vs Approximate Nearest Neighbours
+? KNN vs ANN? → KNN compares against every vector for exact results at O(N·d) per query; ANN uses an index to search a small subset, giving approximate results with far lower latency at scale.
+? How do you measure ANN quality? → Recall@k against exact search on representative queries, together with latency, throughput, memory and build time.
+
+## Follow-ups: HNSW & IVF Indexes
+? Explain how HNSW search works. → It enters at the top layer of a hierarchical proximity graph and greedily moves to neighbours closer to the query, descending layer by layer, then runs a beam search with ef candidates on the bottom layer that contains every vector.
+? How does IVF work? → K-means partitions vectors into lists around centroids; a query probes the nprobe closest lists and searches only their vectors exhaustively.
+? Why is filtering hard with ANN indexes? → Graph or cluster traversal ignores the filter, so post-filtering can drop results below k, and selective pre-filters defeat the index; engines use filter-aware traversal or iterative scans.
+
+## Follow-ups: Vector Databases & pgvector
+? When would you choose pgvector? → When the application already uses PostgreSQL and the scale is moderate: vectors sit next to relational data with SQL filters, joins, transactions and existing backups.
+? What is the difference between <=>, <-> and <#> in pgvector? → Cosine distance, Euclidean distance and negative inner product; the index operator class must match the operator you order by.
+? Pinecone vs Qdrant vs Milvus? → Pinecone is fully managed serverless SaaS; Qdrant is an open-source Rust engine strong at filtering and hybrid search; Milvus is an open-source distributed system for billion-scale workloads with many index types.
+? What is Chroma's default distance metric? → L2 (squared Euclidean); set the collection's HNSW space to cosine for cosine distance.
+
+## Follow-ups: Dense, Sparse & Hybrid Search
+? How does BM25 improve on TF-IDF? → It saturates term frequency so repeated terms add diminishing score, and normalises for document length relative to the average, controlled by k1 and b.
+? What is hybrid search? → Running lexical and vector search together and fusing the results, so queries benefit from both exact matching and semantic matching.
+? Explain Reciprocal Rank Fusion. → Each document gets the sum of 1/(k + rank) over the result lists it appears in, usually with k = 60; it fuses rankings without normalising incompatible scores.
+? Why not just add BM25 and cosine scores? → They are on different, query-dependent scales, so one dominates; normalise them carefully or fuse by rank.
+
+## Follow-ups: RAG Architecture & Ingestion
+? Why does metadata matter? → It powers filtering (tenant, permissions, dates), citations, freshness and incremental updates.
+? Why not just use a model with a huge context window? → Cost and latency grow with tokens, models use information in the middle of long contexts less reliably, and corpora often exceed any window; retrieval keeps prompts small and relevant.
+
+## Follow-ups: Chunking Strategies
+? Why use overlap? → So information spanning a chunk boundary appears intact in at least one chunk; typical overlap is 10 to 20% of the chunk size.
+? How does recursive character splitting work? → It splits on the largest separator first (paragraphs), then recursively on smaller ones (lines, words, characters) only for pieces still over the size limit, keeping natural units together.
+
+## Follow-ups: Indexing & the Query Pipeline
+? What is "lost in the middle"? → The finding that LLMs make better use of relevant information at the start or end of a long context than in the middle, so ordering and a modest k matter.
+
+## Follow-ups: Pre-Retrieval: Query Rewriting, HyDE & Multi-Query
+? How does HyDE work? → The LLM writes a hypothetical answer, its embedding is used for the search, and the real documents most similar to that answer are returned.
+? When can HyDE hurt? → When the model lacks domain knowledge and generates a misleading passage, steering retrieval toward the wrong documents; it also adds an LLM call of latency.
+? What is multi-query retrieval? → Generating several reformulations of the question, retrieving for each and fusing the results, often with Reciprocal Rank Fusion, to improve recall.
+? Where do pre-retrieval steps add latency, and how do you limit it? → Each rewrite or generation is an LLM call; use a small fast model, run variant retrievals in parallel, and apply these steps only when simple retrieval scores poorly.
+
+## Follow-ups: Post-Retrieval: Re-ranking & Context Compression
+? Why use a cross-encoder reranker? → It scores each query-document pair jointly with full attention, which is far more accurate than comparing independent embeddings; it runs only on the shortlisted candidates.
+? Cohere Rerank vs BGE-Reranker? → Cohere is a hosted API with no infrastructure but external data transfer and per-call cost; BGE rerankers are open-source models you self-host on your own hardware.
+? What is context compression? → Removing irrelevant sentences or chunks after retrieval, via LLM extraction or similarity filters, to cut tokens and noise before generation.
+? What does MMR do? → It balances relevance to the query against redundancy with already selected chunks, giving a diverse set of useful context.
+
+## Follow-ups: GraphRAG
+? How do you combine a graph with vector search? → Use vector similarity to find starting entities or chunks, traverse the graph a few hops for related facts, and give both the text and the relationships to the LLM.
+
+## Follow-ups: RAG Evaluation: Ragas & TruLens
+? Define faithfulness. → The fraction of claims in the answer that are supported by the retrieved context; it measures hallucination relative to the sources.
+? How is answer relevancy computed in Ragas? → The judge generates questions that the answer would answer, and the score is the mean cosine similarity between those questions and the original question.
+? Faithfulness is high but users say answers are wrong. What do you check? → Retrieval: the answer is faithful to the wrong or outdated context, so look at context recall and precision, freshness filters and document versions.
+
+## Follow-ups: RAG Architecture & Production
+? What is contextual retrieval? → Before embedding, an LLM writes one or two sentences that situate each chunk in its document ("This chunk is from Acme's Q2 2023 10-Q; it discusses revenue growth"). That text is prepended to the chunk for both the embedding and the BM25 index. Anthropic reported failed retrievals down 49%, and 67% with re-ranking added. Prompt caching keeps the cost low.
+? How do you ingest messy PDFs with tables and scans? → Use a layout-aware parser (Docling, Unstructured, LlamaParse, Azure Document Intelligence or AWS Textract) that outputs Markdown with headings and tables. Run OCR for scanned pages. Keep tables whole with a caption, and summarise images or charts with a vision model. Alternatively, embed page images directly (ColPali-style) when layout carries meaning.
+? How much storage do vectors need? → Raw size = vectors × dimensions × 4 bytes (float32). 10M × 1536 × 4 ≈ 61 GB, plus the index overhead (HNSW graph links). Cut it with fewer dimensions (Matryoshka truncation, e.g. 1536 → 512), int8 scalar quantization (4× smaller) or binary quantization (32× smaller, then re-score the top hits with full vectors).
+? Name the main retrieval methods. → Sparse keyword search (BM25, or learned sparse such as SPLADE). Dense bi-encoder search. Hybrid (both, fused with RRF). Late interaction (ColBERT: one vector per token, MaxSim scoring). Re-ranking with a cross-encoder. Metadata filtering and self-query (LLM turns the question into filters). Query transforms (rewrite, multi-query, HyDE, step-back, decomposition). Parent-document and multi-vector retrieval. MMR for diversity. Graph traversal.
+? Bi-encoder vs cross-encoder vs ColBERT? → A bi-encoder embeds the query and document separately: fast, documents pre-indexed, less precise. A cross-encoder reads the query and document together: most accurate but too slow for the whole corpus, so it re-ranks the top 50–100. ColBERT sits in between: it keeps token-level vectors and matches every query token to its best document token. More accurate than a bi-encoder, much bigger index.
+? How do you keep the index up to date? → Give each chunk a stable ID (document ID + chunk number + content hash). On change, re-chunk only that document, upsert changed chunks and delete stale ones. Use change data capture or a scheduled sync. Store the embedding model version, because changing the model means re-embedding everything.
+? What is query decomposition? → Splitting a complex question ("compare our 2023 and 2024 refund policies") into sub-questions, retrieving for each, then answering from the combined evidence. It is the core of multi-hop RAG.
+? Why evaluate retrieval separately from generation? → If the right chunk never reaches the prompt, no prompt or model can fix the answer. Separate metrics tell you which half to work on and stop you blaming the LLM for a search problem.
+
+## Follow-ups: Advanced Chunking
+? What is small-to-big retrieval and why use it? → You embed and search small child chunks for precise matching, then return their larger parent section to the LLM for context. It separates the unit of search from the unit of generation.
+? How does contextual retrieval differ from adding metadata? → Metadata is structured fields used for filtering. Contextual retrieval adds natural-language context generated by an LLM to the chunk text itself, so both the embedding and the BM25 match improve.
+
+## Follow-ups: Ingestion at Scale: Parsing, Tables & Updates
+? How would you design ingestion for 2 million mixed documents? → Connectors pull from each source into raw storage. A queue fans out to parser workers (a layout-aware parser plus OCR for scans). Then clean, dedupe and mask PII, chunk with structure awareness, enrich with metadata and context, and embed in batches with retries (Batch API for the backfill). Upsert into the vector and keyword indexes with stable IDs and content hashes, and sync incrementally after that.
+? What goes wrong with naive PDF extraction? → Multi-column text is interleaved, headers and footers repeat in every chunk, tables become jumbled words, scanned pages return nothing, and hyphenated words split. A layout-aware parser with OCR fixes most of it.
+
+## Follow-ups: Choosing an Embedding Model & What It Costs
+? Why do some models need "query:" and "passage:" prefixes? → They are trained asymmetrically: short queries and long passages are embedded with different instructions. Using the wrong prefix or none silently hurts retrieval.
+
+## Follow-ups: Choosing a Vector Database & What It Costs
+? When would you pick Milvus? → For billion-scale collections, distributed high-throughput search, GPU indexes, or when you need many index types and separate storage and compute scaling.
+? How do serverless and cluster pricing differ? → Cluster pricing is a fixed cost for provisioned nodes (RAM, CPU), predictable at high QPS. Serverless charges for storage and each read or write, so it is cheap for small or spiky traffic but can exceed a cluster at sustained high query volume.
+
+## Follow-ups: Retrieval Methods Catalogue
+? Why is hybrid search the default recommendation? → Dense search handles meaning and paraphrases, BM25 handles exact terms such as IDs, names and error codes. Their failures barely overlap, so fusing them with RRF improves recall over either alone at little cost.
+? Explain ColBERT in one minute. → ColBERT keeps an embedding for every token of the document. For a query, each query token finds its best-matching document token and those similarities are summed (MaxSim). It captures fine-grained matches like a cross-encoder while documents can still be indexed ahead of time. The cost is a much bigger index.
+? What is step-back prompting in retrieval? → Generating a more general version of the question to retrieve background principles first, then answering the specific question with both sets of context.
+? What is MMR and when do you need it? → Maximal Marginal Relevance picks each next result to balance relevance against similarity to the results already chosen. You need it when the corpus has many near-duplicate passages that would fill the top-k with the same information.
+
+## Follow-ups: Building Agentic & Corrective RAG
+? How do you check that an answer is grounded? → A second, cheap LLM call (or an NLI model) checks each claim in the answer against the retrieved documents and returns a structured verdict. Unsupported answers are regenerated or replaced with "I don't know".
+? How would you design a search tool for an agent? → One tool per corpus, with a name and description stating its scope and parameters. It returns short, ranked snippets with IDs, has a separate tool to read a full document, gives clear empty results, and applies the caller's permissions inside the tool.
+
+## Follow-ups: Retrieval Metrics: Hit Rate to nDCG
+? Explain MRR and when it is the right metric. → Mean Reciprocal Rank averages 1 divided by the rank of the first relevant result across queries. It is right when one relevant result is enough and you care that it is near the top, as in most RAG and Q&A lookups.
+? What does nDCG capture that recall does not? → Position and graded relevance. nDCG discounts relevant items by log2 of their rank and normalises by the ideal ordering, so it rewards putting the most relevant items first. Recall only counts whether they appear in the top k.
+? How do you create relevance labels cheaply? → Generate questions from chunks with an LLM (that chunk becomes the label), use citation and click logs, or let an LLM judge grade the top results and have humans spot-check a sample.
+? Compute Precision@4 and Recall@4 for relevant {A, B} and retrieved [C, A, D, E]. → One relevant item in the top 4, so Precision@4 = 1/4 = 0.25 and Recall@4 = 1/2 = 0.5. The reciprocal rank is 1/2.
+
+## Follow-ups: Production RAG: Latency, Cost, Caching & Security
+? What is a semantic cache and what is its risk? → It returns a stored answer when a new query is semantically very close to a previous one. It saves cost and latency, but it can return wrong answers for subtly different questions, stale answers after updates, or leak data across users if the cache key ignores permissions.
+
+## Follow-ups: RAG System Design Walkthrough
+? How would you support 10 languages? → A multilingual embedding model (or translate queries to a pivot language), language metadata on chunks, BM25 analysers per language, a multilingual re-ranker, answers in the user's language, and test sets per language.

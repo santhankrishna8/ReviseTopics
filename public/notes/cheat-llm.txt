@@ -9,6 +9,9 @@
 - It outputs a **probability distribution** over the vocabulary, then one token is **sampled** from it. That is why answers can differ between runs.
 ? Does the model learn from my conversation? → No. The weights are frozen; it only sees what is in the current context window.
 ? Why does it sound confident when it is wrong? → It is trained to produce likely text, not true text. Nothing in the loss checks facts.
+? How does an LLM generate text? → It is a next-token predictor. The text is split into tokens, each token becomes a vector, and a stack of transformer layers mixes information between tokens with attention. The last layer produces a probability for every token in the vocabulary. One token is picked (greedy or sampled), appended to the input, and the loop repeats until a stop token or the length limit.
+? What are the stages of training an LLM? → 1. Pre-training: next-token prediction on trillions of tokens of web, code and books. This gives knowledge and language ability, and is the expensive part. 2. Supervised fine-tuning (SFT) on instruction-response examples, which teaches the assistant format. 3. Preference tuning (RLHF with a reward model and PPO, or DPO) to make answers helpful, honest and safe. 4. Often reinforcement learning on verifiable tasks (maths, code) to build reasoning.
+? Why are LLM outputs non-deterministic even at temperature 0? → Floating-point arithmetic on GPUs is not perfectly associative, and batching with other requests changes the order of operations, so tiny numeric differences can flip a close token choice. Then the generations diverge.
 ! A very well-read autocomplete: great at plausible, not guaranteed correct.
 
 ## Tokens and Tokenization
@@ -48,6 +51,7 @@ Q = what I am looking for    K = what I offer    V = the information I pass on
 - Attention alone has no sense of order, so **positional information** is added. Modern models use **RoPE** (rotary): it rotates Q and K by an angle that depends on position, so attention scores depend on **relative distance** and context can be stretched later (YaRN and friends).
 - Original transformers used fixed sine/cosine or learned position vectors.
 ? How does the model know word order? → Positional encoding (RoPE today) is injected into Q and K, otherwise "dog bites man" and "man bites dog" would look identical.
+? Why multi-head attention? → Several attention heads run in parallel on smaller projections, and each can learn a different relationship (syntax, coreference, position). Their outputs are concatenated and projected back. It is richer than one big head for the same cost.
 ! Many small attentions beat one big one, and positions tell them who is where.
 
 ## Inside One Transformer Block
@@ -60,6 +64,7 @@ x → norm → causal self-attention → + x          (mix information across to
 - The **FFN holds about two thirds of the parameters** and is where much factual knowledge is stored. Attention moves information; the FFN transforms it.
 - Parameter estimate: about **12 × layers × d_model²** (plus embeddings).
 ? Why residual connections? → Each layer learns a small correction to its input; gradients flow straight through, which makes very deep networks trainable.
+? What is inside one transformer block? → Normalisation (LayerNorm or RMSNorm) → multi-head self-attention → residual add → normalisation → feed-forward network (an MLP, often SwiGLU) → residual add. Attention mixes information across tokens, the feed-forward layer processes each token on its own and holds much of the model's knowledge. Models stack 30–100+ of these blocks.
 ! Attention = communicate. FFN = compute. Residual = do not lose what you had.
 
 ## Context Window
@@ -68,6 +73,7 @@ x → norm → causal self-attention → + x          (mix information across to
 - **Advertised ≠ effective.** Models use the start and end of a long prompt better than the middle ("lost in the middle"), and quality drops on very long inputs.
 - Fixes: put key facts first or last, retrieve only the relevant chunks, compact old history.
 ? A model has a 1M-token window. Why still use RAG? → Cost and latency scale with every token sent, accuracy degrades on long inputs, and RAG gives you citations, freshness and access control.
+? What is the context window? → The maximum number of tokens (input plus output) the model can attend to in one request, limited by its training and position encoding, and in practice by KV cache memory and cost.
 ! The window is the model's whole working memory. Spend tokens deliberately.
 
 ## Model Families
@@ -96,6 +102,7 @@ x → norm → causal self-attention → + x          (mix information across to
 - **Scaling laws**: loss falls smoothly as parameters, data and compute grow. **Chinchilla** showed ~20 tokens per parameter is compute-optimal for training; today's models are **over-trained** on far more data, because a smaller model is cheaper to serve forever.
 - A base model continues text. It does not reliably follow instructions or refuse harmful ones.
 ? What did Chinchilla show? → Earlier models were too big for their data. Scale parameters and tokens together, roughly 20 tokens per parameter.
+? What loss is used to pre-train an LLM? → Cross-entropy on next-token prediction: the negative log probability of the true next token, averaged over every position in every training sequence.
 ! Pre-training = knowledge. Post-training = behaviour.
 
 ## SFT, RLHF and DPO
@@ -114,12 +121,14 @@ base model → SFT (instruction → ideal answer) → preference tuning (RLHF or
 - They are slower and pricier per answer and over-think simple questions, so **route**: cheap model for easy tasks, reasoning model for hard ones.
 - Control cost with a reasoning-effort or thinking-budget setting. Keep prompts simple; skip "think step by step".
 ? When would you not use a reasoning model? → Latency-sensitive, simple extraction or classification, high-volume cheap calls.
+? What makes a "reasoning model" different? → It is trained, mostly with reinforcement learning on problems with checkable answers, to produce a long internal chain of thought before answering. It spends more tokens (test-time compute) for better accuracy on maths, code and planning, at the cost of latency and price.
 ! Pay in thinking tokens instead of parameters.
 
 ## Distillation
 > **Distillation** trains a small **student** model to imitate a large **teacher**, using the teacher's outputs (answers or full probability distributions) as training data. You keep most of the quality at a fraction of the serving cost.
 - Common recipe: let a strong model generate or label thousands of examples, then fine-tune a small model on them. Check the provider's terms before using outputs of a hosted model to train another.
 ? Why distil instead of just calling the big model? → Latency, cost at scale, privacy, and the ability to run on your own hardware.
+? What is model distillation? → Training a small student model to imitate a large teacher, either on its generated answers or by matching its output probabilities, to get much of the teacher's quality at a fraction of the inference cost.
 ! Teacher answers, student learns.
 
 ## Why LLMs Hallucinate
@@ -128,6 +137,7 @@ base model → SFT (instruction → ideal answer) → preference tuning (RLHF or
 - **Reduce it**: ground answers in retrieved sources (**RAG**) and require citations; allow "not found"; lower temperature; validate outputs against tools, schemas or a second check; evaluate on questions with known answers.
 - You cannot reach zero. Design the product so a wrong answer is caught or low-impact.
 ? How would you handle it in production? → Ground in sources, force citations, add a "don't know" path, validate outputs, and measure faithfulness with an eval set.
+? Why do LLMs hallucinate? → They are trained to produce plausible continuations, not verified facts. They have no built-in source lookup, knowledge is compressed and fuzzy for rare facts, and training and evals often reward a confident guess over "I don't know". Grounding (RAG), citations, verification and abstention training reduce it.
 ! Fluent is not the same as true.
 
 ### Inference and Serving
@@ -137,6 +147,7 @@ base model → SFT (instruction → ideal answer) → preference tuning (RLHF or
 - Decode is slow because each new token must read **all the weights and the KV cache** from GPU memory. Output tokens cost more than input tokens for this reason (often 3 to 5x the price).
 - **TTFT** (time to first token) = what the user feels as "it started". **TPOT / tokens per second** = streaming speed.
 ? Why is generating tokens slower than reading them? → Reading is one big parallel pass; generating is a long chain of small sequential passes limited by memory bandwidth.
+? Prefill vs decode? → Prefill processes the whole prompt in one parallel pass and is compute-bound. It sets time to first token. Decode generates one token at a time, reading all the weights and the KV cache each step, and is memory-bandwidth-bound. It sets tokens per second. That is why long prompts hurt TTFT and long answers hurt total latency.
 ! Prefill reads fast, decode writes slowly.
 
 ## The KV Cache
@@ -149,6 +160,8 @@ Llama-3-8B: 2 × 32 × 8 × 128 × 2 B (FP16) = 131,072 B = 128 KB per token
 - The cache **grows with sequence length and with every concurrent user**, so it often limits how many requests fit on one GPU, not the weights.
 - Shrink it with **GQA/MQA**, **quantising the cache**, sliding windows, and prefix sharing.
 ? Where does the memory go when serving many users? → Weights are a fixed cost; the KV cache is per request, so concurrency and long contexts eat the rest of the GPU.
+? What is the KV cache? → During generation, the keys and values of all earlier tokens are stored so each new token only computes its own query, key and value and attends to the cache, instead of recomputing the whole prompt every step. It makes decoding fast, but uses a lot of GPU memory that grows with sequence length × batch size.
+? Calculate the KV cache per token for a model with 32 layers, 8 KV heads and head dimension 128 in FP16. → 2 × 32 × 8 × 128 × 2 bytes = 131,072 bytes ≈ 128 KB per token, so 1 GB for an 8K-token sequence.
 ! Cache the keys and values so you never recompute the past.
 
 ## Cheaper Attention: GQA, FlashAttention
@@ -164,6 +177,7 @@ Llama-3-8B: 2 × 32 × 8 × 128 × 2 B (FP16) = 131,072 B = 128 KB per token
 - Static batching waits for the whole batch to finish. Continuous batching raises **throughput several times** for the same hardware.
 - Paged blocks also let requests **share a common prefix** (system prompt) without copying it.
 ? What problem does PagedAttention solve? → KV caches are variable and growing; contiguous allocation wastes memory. Pages cut waste to a few percent and allow sharing.
+? What are continuous batching and PagedAttention? → Continuous batching adds and removes requests from the running batch at each decode step so the GPU never waits on the slowest request. PagedAttention stores the KV cache in small non-contiguous pages, which removes memory waste and allows prefix sharing. Together they are why vLLM gets high throughput.
 ! A restaurant that seats guests as tables free up, not in fixed waves.
 
 ## Speculative Decoding and Prefix Caching
@@ -196,6 +210,8 @@ Llama-3-8B: 2 × 32 × 8 × 128 × 2 B (FP16) = 131,072 B = 128 KB per token
 - **GPTQ** and **AWQ** are post-training methods; AWQ protects the most important weights. **QLoRA** trains LoRA adapters on top of a 4-bit base.
 - A **larger model at 4-bit usually beats a smaller model at 16-bit** in the same memory.
 ? Does quantization change the architecture? → No. Same model, lower-precision numbers, so some rounding error.
+? What is quantization? → Storing weights (and sometimes activations or the KV cache) in fewer bits: FP16/BF16 → INT8 or FP8 → INT4. It cuts memory and speeds up memory-bound decoding with a small quality loss. Common methods: GPTQ, AWQ, GGUF (llama.cpp), bitsandbytes. A 70B model needs ~140 GB at FP16 but ~35–40 GB at 4-bit.
+? Does quantization speed up inference? → Usually yes for decode, because decode is memory-bandwidth-bound and smaller weights mean fewer bytes to read per token. It also frees memory for bigger batches and more KV cache. The speed-up depends on having good low-bit kernels.
 ! Fewer bits per weight, more model per GPU.
 
 ## GPU Memory Math
@@ -220,6 +236,7 @@ total    ≈ weights + KV cache + 10–20% overhead
 | Ops burden | None | Scaling, updates, monitoring |
 - Break-even depends on **utilisation**: idle GPUs lose to pay-per-token. Engines: **vLLM, SGLang, TGI, TensorRT-LLM, llama.cpp/Ollama**.
 ? When do you self-host? → Strict data residency, sustained high traffic, need for a fine-tuned open model, or very low latency control.
+? When would you self-host an LLM instead of using an API? → When data cannot leave our environment, when we need a custom fine-tuned open model, when traffic is high and steady enough that GPUs stay busy (cheaper than per-token pricing), or when we need guaranteed latency and fixed model versions. Otherwise APIs are cheaper and simpler.
 ! Rent until the meter is bigger than the mortgage.
 
 ### Interview Toolkit
@@ -256,3 +273,61 @@ total    ≈ weights + KV cache + 10–20% overhead
 - "The model remembers earlier chats." **No**: the API is stateless; you resend the history.
 - "MoE is cheaper to run so it needs less memory." **No**: only compute is lower; every expert stays in memory.
 ! Almost every trap is a confusion between knowledge, behaviour, compute and memory.
+
+### Interview Follow-ups
+
+## Follow-ups: LLM Architecture & Inference
+? What is a token and why does it matter? → A token is a sub-word piece produced by a tokenizer such as BPE. In English one token is about 4 characters, or 0.75 words. Pricing, context limits and latency are all counted in tokens. Tokenization also explains odd failures such as counting letters, reversing words and arithmetic on long numbers.
+? Explain self-attention. → Each token makes three vectors: a query, a key and a value. A token's query is compared with every key (dot product, scaled by √d and passed through softmax) to get attention weights. The token's new representation is the weighted sum of the values. So every token can pull in information from any other token, in parallel. In decoder LLMs a causal mask stops tokens from seeing the future.
+? What are scaling laws? → Loss falls predictably, as a power law, as you add parameters, data and compute. Chinchilla (2022) showed a compute-optimal model needs about 20 training tokens per parameter. Today's models train on far more tokens than that ("over-training"), because a smaller model that was trained longer is cheaper to serve.
+? What is Mixture of Experts? → The feed-forward layer is replaced by many expert MLPs plus a router that sends each token to the top-k (e.g. 2 of 8, or 8 of 256) experts. The model has a huge total parameter count but only a fraction is active per token, so you get large-model quality at lower compute per token. All experts must still fit in memory.
+? Encoder vs decoder vs encoder-decoder models? → Encoder-only (BERT) sees the whole text in both directions, so it suits classification and embeddings. Decoder-only (GPT, Llama, Claude) predicts the next token with causal attention, so it suits generation. Encoder-decoder (T5, original transformer) encodes the input, then decodes an output, which suits translation and summarisation. Decoder-only won for general LLMs because it scales simply with one objective and does in-context learning well.
+? Why is attention expensive for long context, and what helps? → Standard attention compares every token with every other token, which is O(n²) compute. FlashAttention computes the same result in tiles without storing the n×n matrix. GQA/MQA shrink the KV cache by sharing key/value heads. Sliding-window and sparse attention limit how far tokens look. RoPE scaling (YaRN, position interpolation) extends the trained context length.
+? What is speculative decoding? → A small draft model proposes several tokens, and the big model checks them all in one forward pass, accepting the longest prefix it agrees with. The output distribution is the same as the big model's, but you get 2–3× faster decoding when the draft is usually right.
+
+## Follow-ups: Tokens & Tokenization
+? How does BPE build its vocabulary? → It starts from characters or bytes and repeatedly merges the most frequent adjacent pair into a new token until it reaches the target vocabulary size. Encoding new text applies those merges in the same order.
+? What is the trade-off in vocabulary size? → A larger vocabulary shortens sequences (cheaper inference, more context, better multilingual efficiency) but enlarges the embedding and output layers and spreads training over rarer tokens.
+? What is a chat template? → The model-specific format that converts role-tagged messages into a single token sequence with special tokens marking each role and turn. It must match what the model was fine-tuned on.
+
+## Follow-ups: The Transformer: Attention from Scratch
+? Write the attention formula and explain each part. → softmax(QKᵀ/√d_k)V. QKᵀ scores how well each query matches each key. Dividing by √d_k keeps the variance stable so softmax does not saturate. Softmax normalises each row into weights. Multiplying by V produces a weighted average of value vectors for each token.
+? Why scale by √d_k? → Dot products of random vectors grow in magnitude with dimension. Large scores push softmax into regions where one weight is ~1 and gradients are ~0. Scaling keeps the scores around unit variance.
+? What does the causal mask do? → It blocks each position from attending to later positions by setting those scores to minus infinity before softmax. This keeps generation autoregressive and lets training predict every next token in parallel.
+
+## Follow-ups: Decoder Block, Positions & Model Families
+? Why do transformers use residual connections and normalisation? → Residuals give gradients a direct path through deep stacks and let each layer make incremental updates. Normalisation (pre-norm RMSNorm today) keeps activations at a stable scale, so very deep models train reliably.
+? What is RoPE and why is it popular? → Rotary position embeddings rotate query and key vectors by position-dependent angles so that attention scores depend on the relative offset between tokens. It needs no extra parameters, works with the KV cache, and can be stretched to longer contexts with scaling methods such as YaRN.
+? What does the feed-forward layer do? → It transforms each token's vector independently through an expand-activate-project MLP. It holds most of the parameters and much of the stored factual knowledge, while attention moves information between tokens.
+
+## Follow-ups: How LLMs Are Trained: Pre-training & Scaling Laws
+? What is the difference between a base model and a chat model? → A base model is the pre-trained next-token predictor: it continues text and does not reliably follow instructions. A chat or instruct model has been post-trained with SFT and preference tuning to follow instructions, use a chat format and behave safely.
+? How do you estimate training compute? → About 6 × parameters × training tokens FLOPs. Divide by the effective GPU throughput (e.g. 40% of an H100's peak) to get GPU-hours.
+? What is perplexity? → The exponential of the average cross-entropy loss: the effective number of equally likely choices the model faces per token. Lower is better. It is useful for comparing language models on the same tokenizer and data, but it does not measure helpfulness.
+
+## Follow-ups: Post-training: SFT, RLHF, DPO & Reasoning Models
+? Walk me through RLHF. → Collect human preference comparisons between model responses, train a reward model to predict which response humans prefer, then fine-tune the LLM with PPO to maximise that reward while a KL penalty keeps it close to the SFT model to avoid reward hacking.
+? Why has DPO become popular? → It reaches a similar goal to RLHF with a single supervised-style loss on chosen vs rejected pairs, with no reward model or RL loop. It is simpler, cheaper and more stable to train.
+? What is GRPO? → Group Relative Policy Optimization: for each prompt it samples several responses and uses each one's reward minus the group mean (normalised) as its advantage. It removes the separate value network PPO needs.
+
+## Follow-ups: Efficient Attention, Long Context & Mixture of Experts
+? What is the difference between MHA, MQA and GQA? → MHA gives every query head its own key and value head. MQA shares a single key/value head across all query heads. GQA shares one key/value head per group of query heads. GQA keeps most of MHA's quality while shrinking the KV cache several times, which is why most modern LLMs use it.
+? What is "lost in the middle"? → The finding that LLMs use information at the beginning and end of a long context much better than information in the middle, so the position of key facts in the prompt matters.
+
+## Follow-ups: Inference: Prefill, Decode & the KV Cache
+? Why is generating output tokens slower than reading input tokens? → Input tokens are processed in parallel in one compute-bound prefill pass. Output tokens are generated one at a time, and each step must stream all the weights and the KV cache from GPU memory, so decode is memory-bandwidth-bound and much slower per token.
+? Does speculative decoding change the output quality? → No. With the standard acceptance rule, the generated distribution matches the target model exactly. It only changes speed, which depends on how often the draft tokens are accepted.
+? How do you lower TTFT? → Shorten the prompt (fewer RAG chunks, trimmed history), use prompt or prefix caching for the static part, use a smaller or faster model, avoid queueing with more capacity or priority, and use chunked prefill on self-hosted servers.
+
+## Follow-ups: Quantization, Serving & GPU Memory Math
+? GPTQ vs AWQ vs GGUF? → GPTQ and AWQ are 4-bit GPU weight-quantization methods. GPTQ minimises layer output error with calibration data, and AWQ protects the most important weights based on activations. GGUF is llama.cpp's file format with various k-quant levels, aimed at CPUs, Macs and consumer GPUs.
+? Why is vLLM fast? → PagedAttention removes KV cache fragmentation and enables prefix sharing, continuous batching keeps the GPU full, and optimised kernels (FlashAttention, quantized matmuls) plus prefix caching and speculative decoding reduce work.
+
+## Follow-ups: Rapid-Fire: LLM Internals
+? What is a logit? → The raw, unnormalised score the model assigns to each vocabulary token before softmax turns the scores into probabilities.
+? What is an embedding dimension (d_model)? → The width of the vector each token is represented by inside the model, e.g. 4,096 for Llama 3 8B. It sets the size of most weight matrices.
+? What is weight tying? → Using the same matrix for the input token embeddings and the output LM head (transposed) to save parameters and improve training for smaller models.
+? What are "hidden states" and the "residual stream"? → The vector for each token after each layer. Each block reads from it and adds its update back, so it is the running representation that the final layer turns into logits.
+? What is an induction head? → An attention circuit that spots an earlier occurrence of the current token and copies the token that followed it. It is a key mechanism behind in-context learning and pattern copying.
+? What is model collapse? → Quality degradation when models are trained repeatedly on their own (or other models') generated data without enough fresh human data, losing diversity and rare knowledge.
+? Dense vs MoE model, in one line? → A dense model uses all parameters for every token. An MoE model routes each token to a few experts, so total parameters are large but active compute per token is small.

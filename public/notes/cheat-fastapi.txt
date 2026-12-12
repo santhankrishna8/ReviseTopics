@@ -14,11 +14,22 @@ async def health() -> dict[str, str]:
 # fastapi dev main.py   ->  docs at /docs (Swagger UI) and /redoc
 ```
 - Built on **Starlette** (web layer) and **Pydantic** (data). Served by **Uvicorn**.
+? What is FastAPI and why is it popular? → A modern Python web framework for APIs, built on Starlette (ASGI, async) and Pydantic (validation). You declare endpoints with type hints, and it validates requests, serialises responses and generates interactive OpenAPI docs at `/docs` automatically. It is fast, async-first and very little code, which made it the default for ML and LLM backends.
+? What does Pydantic do in FastAPI? → It defines request and response schemas as classes (`class User(BaseModel): name: str; age: int = Field(gt=0)`), validates incoming JSON against them, converts types, and documents them in OpenAPI. Invalid input automatically returns 422 with details of which field failed.
+? How do you run FastAPI in production? → `fastapi run` or `uvicorn main:app --host 0.0.0.0 --workers 4` (or Gunicorn with Uvicorn workers), in a Docker container behind a reverse proxy or load balancer, with environment-based settings (`pydantic-settings`), health endpoints and logging.
+? Where are FastAPI's docs and how are they generated? → Swagger UI at /docs and ReDoc at /redoc, generated from the OpenAPI schema at /openapi.json that FastAPI builds from routes, type hints and Pydantic models.
+? What server runs a FastAPI app? → An ASGI server such as Uvicorn (often via the fastapi CLI), optionally managed by Gunicorn with Uvicorn workers.
+? What is dependency injection in FastAPI? → Declaring with Depends() that an endpoint needs the result of another callable; FastAPI resolves the dependency graph per request, passing results in and documenting their parameters.
+? How do you return a 404 in FastAPI? → Raise HTTPException(status_code=404, detail="..."), which FastAPI converts to a JSON response with that status.
+? What status code does FastAPI return for validation errors? → 422 Unprocessable Content, with a detail array describing each invalid field.
+? How do you use a database with async FastAPI? → An async driver with SQLAlchemy 2.0's create_async_engine and AsyncSession (or another async ORM), providing a session per request through a yield dependency.
+? How do scopes work in FastAPI? → Tokens carry granted scopes; endpoints declare required scopes with Security(dependency, scopes=[...]); the dependency reads SecurityScopes and returns 403 when a required scope is missing.
 ! Type hints in, validation and docs out.
 
 ## ASGI vs WSGI
 > **WSGI** (Flask, Django classic) handles one request per worker thread synchronously; **ASGI** is the async successor, so one process can wait on many slow I/O calls at once, and it supports WebSockets and streaming.
 - Matters for AI apps: LLM calls take seconds; async lets one worker hold hundreds of them open.
+? ASGI vs WSGI? → WSGI (Flask, classic Django) is synchronous: one request per worker at a time. ASGI is the async standard: one worker can handle many concurrent requests while waiting on I/O, and it supports WebSockets and streaming. FastAPI runs on an ASGI server such as Uvicorn.
 ! ASGI = async WSGI, plus WebSockets and streaming.
 
 ## async def vs def
@@ -49,6 +60,7 @@ async def create(item: ItemIn) -> ItemOut: ...          # Pydantic model = JSON 
 ```
 - Rule: names in the path are path params; Pydantic models are the body; other simple types are query params.
 - Bad input returns **422** with field-level errors automatically.
+? Path vs query vs body parameters? → Path: part of the URL, declared in the route: `@app.get("/items/{item_id}")` with `item_id: int`. Query: function parameters not in the path, such as `q: str | None = None` for `?q=pen`. Body: a parameter typed as a Pydantic model, read from the JSON body.
 ! Path for identity, query for options, model for body.
 
 ## Pydantic Models
@@ -73,6 +85,7 @@ class UserOut(BaseModel):
 ```
 - Separate **input** and **output** models so secrets (password) never leak in responses.
 - v2 API: `model_validate`, `model_dump`, `model_dump_json`, `model_config`.
+? How do you return ORM objects through a Pydantic model? → Enable from_attributes=True on the output model and declare it as the response model (or call model_validate on the ORM object).
 ! Model in, model out: never return the DB object raw.
 
 ## response_model & Status Codes
@@ -108,6 +121,8 @@ async def me(user: Annotated[User, Depends(current_user)]) -> UserOut:
 ```
 - Dependencies can depend on others; the same dependency is called once per request.
 - `app.dependency_overrides[get_db] = fake_db` swaps them in tests.
+? What is dependency injection with Depends? → `Depends(get_db)` tells FastAPI to call a function and pass its result into the endpoint: database sessions, the current user, settings, pagination. Dependencies can depend on others, are cached per request, and `yield` dependencies run cleanup afterwards (closing the session).
+? What does Depends scope="function" change? → The yield dependency's exit code runs before the response is sent (around the endpoint function) instead of after the response, which is the default "request" scope.
 ! Depends = Spring's DI, as plain functions.
 
 ## Routers & Project Layout
@@ -139,6 +154,7 @@ class QuotaExceeded(Exception): ...
 async def quota_handler(request: Request, exc: QuotaExceeded):
     return JSONResponse(status_code=429, content={"detail": "Quota exceeded"})
 ```
+? How do you handle errors? → Raise `HTTPException(status_code=404, detail="Item not found")` in endpoints. For custom exceptions, register `@app.exception_handler(MyError)` to return a consistent JSON error. Validation errors are 422 by default and can be customised.
 ! HTTPException for expected errors; exception handlers for domain errors.
 
 ## Authentication
@@ -147,6 +163,7 @@ async def quota_handler(request: Request, exc: QuotaExceeded):
 - Hash passwords with **bcrypt / argon2** (pwdlib or passlib), never store plain text.
 - Role checks: a dependency like `require_role("admin")`, or `Security()` with scopes.
 - API keys: `APIKeyHeader(name="X-API-Key")`.
+? How do you add authentication? → `OAuth2PasswordBearer(tokenUrl="token")` reads the Bearer token; a `get_current_user` dependency decodes and verifies the JWT (PyJWT), loads the user, and raises 401 if invalid. Endpoints add `user = Depends(get_current_user)`; scopes or role checks give authorization. Hash passwords with bcrypt or argon2.
 ! Auth is just a dependency that raises 401.
 
 ## Middleware & CORS
@@ -164,6 +181,7 @@ async def timing(request, call_next):
     return response
 ```
 - Never `allow_origins=["*"]` together with credentials.
+? What are middleware and CORS? → Middleware runs around every request (logging, timing, request ids). CORS is configured with `CORSMiddleware`, listing allowed origins (such as `http://localhost:4200`), methods and headers, so a browser app on another origin can call the API.
 ! Middleware wraps every request: logging, timing, CORS, request ids.
 
 ### Async Work & LLM Serving
@@ -203,6 +221,7 @@ async def chat(req: ChatIn):
 ```
 - Server-Sent Events for one-way token streams; WebSockets (`@app.websocket`) for two-way chat.
 - Add timeouts, retries with backoff, and a per-user rate limit around the model call.
+? How do you stream an LLM response from FastAPI? → Return a `StreamingResponse` wrapping an async generator that yields chunks as the LLM SDK streams them, with `media_type="text/event-stream"` for Server-Sent Events, so the frontend can show tokens as they arrive.
 ! Stream tokens so the user sees output in under a second.
 
 ### Testing & Deployment
@@ -220,6 +239,7 @@ def test_health():
 app.dependency_overrides[get_db] = lambda: fake_session   # swap real dependencies
 ```
 - Async tests: `httpx.AsyncClient` with `ASGITransport(app=app)` and `pytest-asyncio`.
+? How do you mock a dependency in tests? → Set app.dependency_overrides[original_dependency] = fake_dependency before making requests with TestClient, and clear it afterwards.
 ! TestClient + dependency_overrides covers most tests.
 
 ## Deployment
@@ -237,6 +257,7 @@ FastAPI  async, type hints, Pydantic, auto docs   APIs, ML / LLM serving
 Flask    minimal, sync (async bolted on)          small apps, legacy
 Django   batteries included: ORM, admin, auth     full web apps
 ```
+? FastAPI vs Flask vs Django? → FastAPI: async, type-hint driven validation and docs, best for APIs and ML serving. Flask: minimal and synchronous, extensions for everything. Django: batteries included (ORM, admin, auth, templates), best for full web apps; Django REST Framework for APIs.
 ! FastAPI for APIs, Django for full-stack sites, Flask for tiny services.
 
 ### Going Deeper
@@ -389,3 +410,65 @@ async def upload(file: UploadFile):            # spooled to disk, not fully in m
 ? What happens if you call requests.get inside an async endpoint? → The blocking call freezes the event loop, so every other request waits. Use `httpx.AsyncClient` or a plain `def` endpoint.
 ? What is middleware in FastAPI? → Code that wraps every request and response (timing, logging, CORS, request IDs), running before and after the endpoint.
 ? How do you enable CORS? → Add `CORSMiddleware` with the specific allowed origins, methods and headers. Never combine wildcard origins with credentials.
+
+### Interview Follow-ups
+
+## Follow-ups: FastAPI
+? What are BackgroundTasks? → Work that runs after the response is sent (send an email, write a log): `background_tasks.add_task(send_email, user.email)`. For heavy or reliable jobs use a real queue (Celery, RQ, Arq).
+
+## Follow-ups: Why FastAPI: ASGI, Async & Auto Docs
+? Does async make CPU-heavy endpoints faster? → No. Async helps while waiting on I/O; CPU-bound work is limited by the GIL per process, so use multiple workers or offload it.
+? What are Starlette and Pydantic's roles? → Starlette provides the ASGI web layer (routing, requests, middleware, WebSockets); Pydantic provides data validation, parsing and serialization from type hints.
+
+## Follow-ups: Path, Query & Body Parameters
+? What happens if a parameter has the wrong type? → FastAPI validates it and returns 422 Unprocessable Content with details of which field failed and why.
+? How do you make a query parameter optional? → Give it a default value, typically `param: str | None = None`.
+? Why use Annotated with Query or Path? → It attaches validation and documentation metadata without using the default value slot, which is the recommended style and keeps signatures type-checker friendly.
+? Why must /users/me be declared before /users/{id}? → Routes are matched in order, so /users/me would otherwise match the parameterised route with id="me".
+? How do you accept a list in the query string? → Annotate it as a list with Query(), e.g. `tag: Annotated[list[str] | None, Query()] = None`, and send ?tag=a&tag=b.
+
+## Follow-ups: Pydantic Models in FastAPI
+? How do you add constraints to a field? → With Field(...) arguments such as gt, le, min_length, max_length or pattern, or with constrained types in Annotated.
+? Why use separate input and output models? → To control exactly what clients can send and receive: inputs may include passwords, outputs must exclude secrets and internal fields, and updates need optional fields.
+? How do you reject unknown fields? → Set model_config = ConfigDict(extra="forbid").
+
+## Follow-ups: Dependency Injection with Depends
+? How do you protect all routes in a router? → Add dependencies=[Depends(auth_dependency)] to the APIRouter (or to the FastAPI app for everything).
+
+## Follow-ups: Response Models & Custom Responses
+? response_model vs return type annotation? → Both declare the response schema; the return annotation is concise, while response_model is needed when the function returns something different (an ORM object or dict) that should be converted.
+? When would you use StreamingResponse? → For large or incrementally generated content, such as CSV exports, file downloads, logs or streaming tokens, to avoid building the whole body in memory.
+? Does JSONResponse use the response model? → No. Returning a Response subclass directly bypasses response_model validation and filtering.
+? How do you return 201 for a create endpoint? → Set status_code=status.HTTP_201_CREATED on the decorator (and usually a Location header).
+
+## Follow-ups: Error Handling
+? How do you change the validation error format? → Add an exception handler for RequestValidationError and build your own response from exc.errors(), encoding it with jsonable_encoder.
+? Can dependencies raise HTTPException? → Yes; it is the standard way to reject unauthenticated or unauthorised requests before the endpoint runs.
+
+## Follow-ups: Middleware, CORS & Timing
+? How do you measure request processing time? → An HTTP middleware that records time before await call_next(request) and adds the elapsed time to a response header or log.
+? Why can't you use allow_origins=["*"] with credentials? → Browsers refuse credentialed responses with a wildcard Access-Control-Allow-Origin; the server must echo a specific allowed origin.
+? In what order do middlewares run? → The last one added is outermost: it processes the request first and the response last.
+? Does CORS protect the API from attackers? → No. It only controls which web origins a browser lets read responses; servers still need authentication and authorisation.
+
+## Follow-ups: Async Endpoints, Background Tasks & Lifespan
+? How do BackgroundTasks work and what are their limits? → Functions added to BackgroundTasks run after the response is sent, in the same process; they are not persisted or retried, so use a task queue like Celery for important or heavy jobs.
+? How do you run code at startup and shutdown? → With a lifespan async context manager passed to FastAPI(lifespan=...): code before yield runs at startup, after yield at shutdown. on_event is deprecated.
+? Where do you keep shared resources like an HTTP client? → Create them in the lifespan and store them on app.state (or in a dependency), reusing them for connection pooling.
+
+## Follow-ups: Async Database Access
+? selectinload vs joinedload? → selectinload issues a second SELECT ... WHERE id IN (...) query, ideal for collections; joinedload uses a JOIN in the same query, ideal for single related objects.
+? Why set expire_on_commit=False? → So objects keep their loaded attributes after commit; otherwise accessing them would trigger a reload, which fails or adds queries in async code.
+? How do you manage schema changes? → With Alembic migrations generated from model changes, reviewed, and applied as part of deployment.
+? Can you share an AsyncSession across requests? → No. A session is not safe for concurrent use; create one per request or unit of work.
+
+## Follow-ups: Security: OAuth2, JWT & Scopes
+? What does OAuth2PasswordBearer do? → It is a dependency that reads the bearer token from the Authorization header (401 if missing) and documents the OAuth2 flow in OpenAPI; validating the token is your code's job.
+? How should passwords be stored? → As salted hashes with a slow algorithm such as Argon2 or bcrypt, never plain or with fast hashes like SHA-256.
+? Why pin algorithms when decoding a JWT? → To prevent algorithm confusion attacks (alg=none or switching RS256 to HS256 with the public key as secret); the server must accept only its expected algorithm.
+? 401 vs 403 in an auth dependency? → 401 when the token is missing, invalid or expired; 403 when the user is authenticated but lacks the required permission or scope.
+
+## Follow-ups: Production Deployment
+? Why use proxy headers? → Behind a proxy the app sees the proxy's address and scheme; trusting X-Forwarded-* headers from known proxies restores the real client IP and https URLs.
+? How many workers per container on Kubernetes? → Typically one; scale horizontally with replicas so the orchestrator manages processes, restarts and load balancing.
+? Why use the exec form of CMD in Dockerfiles? → So the server is PID 1 and receives SIGTERM directly, allowing graceful shutdown instead of being killed.

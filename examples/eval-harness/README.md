@@ -1,7 +1,7 @@
 # Eval harness
 
 A small, complete LLM eval you can run, read in one sitting and explain in an interview. The notes in the app
-(AI Engineer track → **LLM Evals**) explain every idea used here.
+(AI Engineering → **LLM Evals** cheat sheet) explain every idea used here.
 
 It tests two features of a made-up support app, "Acme Cloud":
 

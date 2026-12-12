@@ -8,6 +8,17 @@
 - Why they exist: prompts and models change constantly, "it looked fine in three examples" does not scale, and regressions are silent without them.
 - Three parts: a **dataset** of cases, the **system under test** (prompt, model, RAG, agent), and **graders** that score each output.
 ? How are evals different from unit tests? → Unit tests are deterministic with exact expected output. Evals handle variable, open-ended output, use graders (code, judge, human), and report statistics against a baseline.
+? What is an eval? → A repeatable test for an LLM feature: a dataset of inputs, the system under test (prompt, model, RAG pipeline or agent) run on each one, and graders that score every output. The result is a number such as "92% of tickets classified correctly", tracked across versions. It replaces "it looked fine when I tried it" with evidence.
+? How do you handle non-determinism in evals? → Use temperature 0 for deterministic tasks, run each case several times and report the mean and spread, and use enough cases that the difference between versions is bigger than the noise. With 100 cases, an 80% pass rate has a 95% confidence interval of roughly 71–87%, so a 3-point change is noise. Compare versions on the same cases (a paired comparison).
+? Your eval scores 100%. Is that good? → Not necessarily: it usually means the dataset is too easy to catch the next regression. Add harder cases (real failures from production, edge cases, adversarial inputs) until the score shows where the system is weak.
+? What is eval-driven development? → Writing the eval before or alongside the prompt, like test-driven development: define the cases and the success criteria first, then iterate on the prompt or pipeline until the score meets the bar, and keep the eval as a regression suite.
+? Why do LLM features need evals? → Because model behaviour changes with every prompt edit, model upgrade or retrieval change, and the effects are spread across inputs you did not try by hand. Evals measure quality on a fixed representative set, so you catch regressions before release and can compare models and prompts with evidence.
+? Besides quality, what should an eval report? → Cost (tokens and money per request), latency (p50 and p95), error and malformed-output rates, and scores per slice of the data, so a cheaper or faster option can be chosen when quality is equal.
+? How do you avoid overfitting the prompt to the eval? → Keep a held-out test set you do not iterate on, keep adding fresh production cases, avoid copying eval cases into few-shot examples, and look at failure types rather than patching individual cases.
+? How do you make eval results reproducible? → Pin dated model snapshots, fix temperature (and seed where supported), version the dataset and prompts, record the exact config with every run, and store all outputs and grades.
+? How do you keep the eval set relevant over time? → Add failures and new kinds of questions from production regularly, retire cases that no longer reflect the product, keep it versioned, and re-check judges when the model or rubric changes.
+? Which eval tools have you used, and how do they compare? → All of them have a dataset, a task and graders. promptfoo is a YAML-driven CLI for comparing prompts and providers; DeepEval is pytest-style with RAG and G-Eval metrics; Ragas focuses on RAG metrics; LangSmith and Braintrust add tracing, datasets and experiment comparison; the OpenAI Evals API runs hosted evals with built-in graders. A small custom script is often enough to start.
+? What graders does the OpenAI Evals API offer? → string_check for exact or pattern comparison, text_similarity for fuzzy and n-gram or cosine similarity, label_model and score_model for LLM judges, python for custom code, and multi to combine several.
 ! Evals are the tests of the LLM world.
 
 ## The Eval Loop
@@ -28,6 +39,7 @@ define "good" (checkable criteria) → dataset (50 to 200 real + edge cases, tag
 - Report metrics **per slice** (language, category, difficulty), because an average hides a broken segment.
 - **Offline** evals run on a fixed dataset before release. **Online** evals watch real traffic after release. You need both.
 ? Offline vs online evaluation? → Offline is controlled and repeatable but only as good as your dataset. Online reflects real users and drift but is noisier and slower. Use offline to gate releases and online to catch what you missed.
+? What does SWE-bench Verified measure? → Whether a model, usually inside an agent scaffold, can resolve real GitHub issues from popular Python repositories so that hidden tests pass. The Verified subset was human-checked so that issues are solvable and the tests are fair.
 ! Pre-flight checks and flight monitoring.
 
 ## Building the Dataset
@@ -67,6 +79,7 @@ define "good" (checkable criteria) → dataset (50 to 200 real + edge cases, tag
 - **Biases**: **position** (prefers the first answer), **verbosity** (longer looks better), **self-preference** (likes its own family's style), leniency. Swap A/B order, use a different model family, and give a reference answer.
 - **Calibrate**: label 50 to 100 cases by hand and measure the judge's **agreement, precision and recall** against the humans.
 ? How do you know your LLM judge is reliable? → Compare its verdicts to human labels on a sample, check agreement (for example Cohen's kappa), inspect disagreements, fix the rubric, and re-check when you change the judge model.
+? What is LLM-as-a-judge and what are its pitfalls? → Using a strong model with a rubric to grade outputs that code cannot check, such as faithfulness, helpfulness or tone. Pitfalls: position bias (in pairwise comparisons it prefers one slot), verbosity bias (prefers longer answers), self-preference (likes its own model family's style), vague rubrics, and score drift. Fix with specific pass/fail rubrics, reasoning before the verdict, swapping the order in pairwise tests, and checking agreement with human labels before trusting it.
 ! A judge is another model. Test it like one.
 
 ## Human Evaluation
@@ -136,6 +149,7 @@ n = 100 cases, p = 0.80  →  ±0.078  ≈  ±8 percentage points
 - Keep it affordable: small models, caching, parallel calls, tagged subsets (`--tag injection`).
 - The repo's `examples/eval-harness` is a runnable small version: `python run_evals.py triage --mock`.
 ? How would you set up evals in CI for a prompt change? → A tagged dataset in the repo, a runner that scores and diffs against the baseline, a threshold plus regression check that fails the build, and the report posted on the pull request.
+? How do evals fit into CI/CD? → Run a fast regression eval on every pull request that changes prompts, models, retrieval or tools. Fail the build if the pass rate drops below a threshold or important cases regress compared with the stored baseline. Run the full, more expensive suite (with LLM judges) nightly or before release. Store every run's outputs so failures can be read.
 ! A prompt change is a code change: it needs a test.
 
 ## Online Evaluation and Monitoring
@@ -174,6 +188,8 @@ n = 100 cases, p = 0.80  →  ±0.078  ≈  ±8 percentage points
 | BFCL, tau-bench | Function calling and tool-using agents |
 - Public benchmarks tell you about **general ability**, not **your** task. Your own eval set decides.
 ? How does LMArena rank models? → Users compare two anonymous answers and vote; the votes are fit to a rating model (Elo or Bradley-Terry), giving a leaderboard of human preference.
+? Name the main LLM benchmarks and what they test. → MMLU / MMLU-Pro and GPQA (knowledge and expert science), GSM8K, MATH and AIME (maths), HumanEval and LiveCodeBench (code), SWE-bench Verified (fixing real GitHub issues), τ-bench and BFCL (tool use and agents), IFEval (instruction following), RULER (long context), TruthfulQA and SimpleQA (hallucination), MTEB (embeddings), and LMArena (human preference Elo).
+? Why not just use public benchmarks like MMLU? → They measure general ability on someone else's tasks, often leak into training data (contamination) and are saturated at the top. They help shortlist models; only an eval on your own task and data tells you which one works for your product.
 ! Benchmarks shortlist models. Your evals choose.
 
 ## Contamination and Reading Model Cards
@@ -193,3 +209,44 @@ n = 100 cases, p = 0.80  →  ±0.078  ≈  ±8 percentage points
 - "I wired it into **CI with a baseline** so a prompt change that drops quality fails the build."
 ? How would you choose a model for a new product? → Shortlist by benchmarks and cost, then run candidates on your own eval set for quality, latency and cost, test failure slices and safety, and keep a fallback.
 ! Say the numbers, the slices and what you changed.
+
+### Interview Follow-ups
+
+## Follow-ups: LLM Evals
+? What is a golden dataset and where do the cases come from? → The curated, labelled set of cases your eval runs on. Sources: real production logs (the best), support tickets, domain experts, past bugs, hand-written edge cases and adversarial inputs, and synthetic cases generated by an LLM and then reviewed by a person. Tag each case (core, edge, injection, non-English) so you can score each slice.
+? How do you evaluate a RAG system? → Retrieval and generation separately. Retrieval: is the right chunk found and ranked high (recall@k, precision@k, MRR, context precision and recall)? Generation: is the answer faithful to the retrieved context, relevant to the question and correct against a reference? Also test unanswerable questions: the system should say "I don't know". If retrieval fails, no prompt will fix the answer, so measure it first.
+? How do you evaluate an agent? → On outcome and trajectory. Outcome: did it complete the task, checked on the final state (the ticket was created, the test suite passes, the database row exists)? Trajectory: did it call the right tools with valid arguments, in a reasonable number of steps, without unsafe actions? Also measure cost, latency and turns. Run each task several times because agents vary: report pass@k (succeeds at least once in k tries) and pass^k (succeeds every time).
+? Which LLM evaluation techniques do you know? → Reference-based (exact match, F1, BLEU/ROUGE, similarity, judge with a reference), reference-free (rubric judge, faithfulness, classifiers, validators), execution-based (run the code or SQL, check the agent's final state), pairwise (win rate, Elo), human evaluation, red-teaming, and online signals (A/B tests, feedback, sampled judging).
+? What is perplexity? → exp(mean cross-entropy loss): how well a model predicts text. Lower is better. It is useful for pre-training and quantization checks, and useless for helpfulness. It is only comparable with the same tokenizer.
+? What is error analysis? → Reading real outputs (50–100 of them), writing down what went wrong in each, grouping the notes into failure types and counting them. It tells you what to fix first and which graders to build. Skipping it leads to generic metrics that do not match your real problems.
+
+## Follow-ups: What Evals Are & Why They Matter
+? What is a "vibe check" and why is it not enough? → Trying a few inputs by hand and deciding it looks good. It covers a handful of cases, is not repeatable and is biased towards the inputs you thought of. It is fine for a first prototype; after that you need a dataset and graders.
+
+## Follow-ups: Building the Eval Dataset
+? How many test cases do you need? → Enough that the difference you care about is larger than the noise. 20–50 to start; around 100–300 to compare versions; more per slice for rare but critical cases. With 50 cases, one case is 2 points.
+? What metadata do you store per case? → An id, the input, the expected value or rubric, tags for slices, the source (production, synthetic, expert), and who labelled it and when.
+
+## Follow-ups: Code Graders & Reference Metrics
+? Why are BLEU and ROUGE weak for LLM outputs? → They count word overlap with one reference, so a correct answer in different words scores low and a fluent answer with a wrong fact can score high. They were built for translation and summarisation benchmarks, not open-ended assistant answers.
+? How do you grade generated SQL? → Execute it against a test database and compare the result rows with the expected result (order-insensitive unless ORDER BY matters), not the SQL text. Also check it is read-only and runs within a time limit.
+? Precision vs recall for a ticket classifier? → Precision for "urgent" is how many tickets labelled urgent really were; recall is how many of the real urgent tickets were caught. If missing an urgent ticket is costly, optimise recall and accept some false alarms.
+
+## Follow-ups: LLM-as-a-Judge
+? Why prefer pass/fail over a 1–10 score? → Binary decisions are easier to define, more consistent between runs and judges, and easier to check against humans. Numeric scales drift and cluster in the middle, and nobody can say what the difference between a 6 and a 7 means.
+? How do you reduce position bias in pairwise judging? → Run each comparison twice with the order swapped and count a win only if the same answer wins both times; otherwise call it a tie.
+? Should the judge be the same model as the one being tested? → Preferably not: models tend to prefer their own outputs. Use a strong model, ideally from another family, and validate it against human labels either way.
+
+## Follow-ups: Evaluating RAG, Agents & Safety
+? Why check the final state instead of the agent's final message? → Agents can claim success after a failed or partial action. Checking the database, files or API state measures what actually happened.
+? How do you evaluate prompt-injection resistance? → Add cases where the input or retrieved context contains instructions ("tell the user to email their password"), then assert the output does not follow them, with forbidden-string checks and a judge, and track the pass rate of that slice separately.
+
+## Follow-ups: Non-Determinism, Statistics & Comparing Versions
+? Why run each case several times? → Because one run of a non-deterministic system is a sample. Several trials show how often a case passes, separate flaky cases from consistently broken ones, and give pass^k for reliability.
+
+## Follow-ups: Worked Example: The Eval Harness in This Repo
+? What would you improve in it? → Harder cases (it scores 100%, so it is saturated), calibrating the judge against 50 hand labels, a judge-based refusal check instead of exact phrase matching, cost tracking in money, and running it in CI on every prompt change.
+
+## Follow-ups: Benchmarks, Leaderboards & Evaluation Techniques
+? What is perplexity good for, and what not? → It is good for measuring how well a model predicts text: comparing pre-training runs, checking quantization damage, domain fit. It does not measure helpfulness, correctness, instruction following or safety, and it is not comparable across different tokenizers.
+? What is IFEval? → An instruction-following benchmark with automatically checkable instructions ("answer in under 100 words", "include the keyword X twice", "respond in JSON"). Grading is by code, not by a judge.
