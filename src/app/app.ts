@@ -126,11 +126,12 @@ function initialRoute(): Route {
           <button type="button" class="btn btn-outline" (click)="importFile.click()">Import</button>
           <input #importFile type="file" accept="application/json" hidden tabindex="-1" aria-hidden="true" (change)="importProgress($event)" />
         </div>
+        <!-- desktop only (hidden on phones). Inside the nav so it sits in a landmark; it is drawn on the sidebar's edge. -->
+        <div class="resizer" role="separator" tabindex="0" aria-orientation="vertical"
+             aria-label="Resize sheet list (drag, arrow keys; double-click resets)"
+             [attr.aria-valuenow]="sidebarW()" [attr.aria-valuemin]="minSidebarW" [attr.aria-valuemax]="maxSidebarW"
+             (pointerdown)="startResize($event)" (keydown)="resizeKey($event)" (dblclick)="sidebarW.set(defaultSidebarW)"></div>
       </nav>
-      <div class="resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar"
-           aria-label="Resize sheet list (drag, arrow keys; double-click resets)"
-           [attr.aria-valuenow]="sidebarW()" [attr.aria-valuemin]="minSidebarW" [attr.aria-valuemax]="maxSidebarW"
-           (pointerdown)="startResize($event)" (keydown)="resizeKey($event)" (dblclick)="sidebarW.set(defaultSidebarW)"></div>
 
       <main class="main" id="main" tabindex="-1">
         @if (sheet(); as s) {

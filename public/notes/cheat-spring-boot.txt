@@ -3,11 +3,11 @@
 ### Spring Core
 
 ## Spring vs Spring Boot
-> **Spring Framework** is the core platform for Java apps: dependency injection, AOP, MVC, data access, transactions. **Spring Boot** is built on Spring and removes setup work with **auto-configuration**, **starters** and an **embedded server**, so an app runs with `java -jar`.
+> **Spring Framework** is the core platform: dependency injection, AOP, MVC, data access, transactions. **Spring Boot** sits on top and removes setup work with **auto-configuration**, **starters** and an **embedded server**, so the app runs with `java -jar`.
 - **Without Boot:** configure the DispatcherServlet, data source, Jackson, and deploy a WAR to Tomcat yourself.
 - **With Boot:** add `spring-boot-starter-web`, write a controller, run `main()`.
 ? Spring vs Spring Boot? → Spring is the framework: dependency injection, MVC, data access, transactions. Spring Boot sits on top and removes the setup: auto-configuration, starter dependencies, an embedded Tomcat, production features (Actuator) and a runnable JAR. You write business code, not configuration.
-? How does a request flow through Spring MVC? → The request hits the servlet filters, then the DispatcherServlet, which asks HandlerMapping for the controller method, runs interceptors, binds and validates the arguments, calls the method, converts the return value to JSON with an HttpMessageConverter, and writes the response.
+? How does a request flow through Spring MVC? → Servlet filters → DispatcherServlet → HandlerMapping finds the controller method → interceptors run → arguments are bound and validated → the method runs → an HttpMessageConverter writes the return value as JSON → response.
 ? What is Spring Data JPA? → Interfaces like `JpaRepository<User, Long>` give CRUD, paging and sorting with no implementation. Method names become queries (`findByEmailAndActiveTrue`), and `@Query` handles custom JPQL or native SQL.
 ? Is a Spring singleton thread-safe? → No, Spring does not synchronise it. It is safe only if it is stateless or uses thread-safe state.
 ? What does Spring Cloud Config Server do? → Serves externalised configuration for many services from a central, versioned backend such as Git, with profile-specific files and encryption support.
@@ -121,7 +121,7 @@ class CacheLoader {
 - **Example:** add `spring-boot-starter-data-jpa` + the MySQL driver + `spring.datasource.url`, and Boot creates the DataSource, EntityManager and transaction manager for you.
 - It's conditional (`@ConditionalOnClass`, `@ConditionalOnMissingBean`), so **your own beans always win**.
 - See what was applied: run with `--debug`.
-? How does auto-configuration work? → Boot ships configuration classes guarded by conditions like `@ConditionalOnClass` and `@ConditionalOnMissingBean`. If a library is on the classpath and you have not defined that bean yourself, Boot creates it. Example: with `spring-boot-starter-data-jpa` and a datasource URL it creates the DataSource and EntityManagerFactory. Your own beans always win.
+? How does auto-configuration work? → Boot ships configuration classes guarded by conditions like `@ConditionalOnClass` and `@ConditionalOnMissingBean`. If a library is on the classpath and you haven't defined that bean, Boot creates it (data-jpa + a datasource URL gives a DataSource and EntityManagerFactory). Your own beans always win.
 ! Boot looks in your bag (classpath) and sets up the tools it finds.
 
 ## Starters
@@ -153,7 +153,7 @@ public class ShopApplication {
 ! One annotation = config + auto-config + scan.
 
 ## Embedded Server
-> Spring Boot runs with an **embedded web server** (Tomcat by default, Jetty optional; Boot 4 dropped Undertow) inside the app, so you run a **fat JAR** with `java -jar app.jar` instead of deploying a WAR to an external server.
+> Boot runs an **embedded web server** inside the app (Tomcat by default, Jetty optional; Boot 4 dropped Undertow), so you ship a **fat JAR** and run `java -jar app.jar` instead of deploying a WAR.
 - **Example:** `java -jar shop.jar` starts Tomcat on port 8080 inside the app; no separate server install.
 - Change the port with `server.port=9090`.
 ! The server travels inside the app, like a food truck instead of renting a restaurant.
@@ -470,7 +470,7 @@ tech         one stack                each service can differ
 complexity   simple to start          network, data, ops overhead
 ```
 - **Example:** an e-commerce app split into User, Product, Order and Payment services.
-? What are microservices? Monolith vs microservices? → A monolith is one deployable application with all features. Microservices split it into small services per business area (orders, payments, users), each with its own database, deployed and scaled independently and talking over HTTP or messaging. You gain independent deployment and scaling, and pay with network calls, distributed data and more operations work.
+? What are microservices? Monolith vs microservices? → A monolith is one deployable app. Microservices split it into small services per business area (orders, payments, users), each with its own database, deployed and scaled on its own, talking over HTTP or messaging. You gain independent deployment and scaling; you pay with network calls, distributed data and more operations.
 ! Monolith = one big restaurant kitchen; microservices = a food court of specialised stalls.
 
 ## Microservice Building Blocks
@@ -487,7 +487,7 @@ complexity   simple to start          network, data, ops overhead
 - **Example:** Inventory is down: after 5 failures the breaker opens and Order service returns "stock unknown" instantly instead of waiting 30 seconds per call.
 - States: **Closed** (normal) → **Open** (too many failures, calls blocked) → **Half-Open** (a few test calls) → Closed again if they succeed.
 - Implemented with **Resilience4j** (`@CircuitBreaker(name = "inventory", fallbackMethod = "fallback")`), often with retry and timeout.
-? What is a circuit breaker? → It wraps calls to another service. After too many failures it "opens" and fails fast (or returns a fallback) instead of waiting on a broken service; after a while it lets a few test calls through (half-open) and closes again if they succeed. It stops one failure from cascading through the system.
+? What is a circuit breaker? → It wraps calls to another service. After too many failures it **opens** and fails fast (or returns a fallback) instead of waiting on a broken service. After a while it lets a few test calls through (**half-open**) and closes again if they succeed. One failure can't cascade.
 ? Explain the circuit breaker pattern and its states. → It wraps remote calls and tracks failures. CLOSED lets calls through; when failures exceed a threshold it goes OPEN and fails fast; after a wait it goes HALF_OPEN to test with a few calls, closing on success or reopening on failure.
 ! Like a home electrical breaker: trips to protect the house, then you reset it.
 
@@ -857,7 +857,7 @@ spring.cache.redis.time-to-live=10m
 ```
 - **TTL** per cache with `RedisCacheConfiguration.entryTtl(...)`; use a JSON serializer (not default Java serialization) so values are readable and versions compatible.
 - **Patterns:** cache-aside (what `@Cacheable` does), write-through, write-behind. **Eviction policies:** LRU, LFU, TTL.
-- **Problems:** **stale data** (set TTL, evict on update), **cache stampede** (many requests rebuild the same missing key: `@Cacheable(sync = true)`, locks, jittered TTLs), **cache penetration** (requests for keys that do not exist: cache nulls briefly or use a Bloom filter), **cache avalanche** (many keys expire together: randomise TTLs).
+- **Problems:** **stale data** (TTL, evict on update); **stampede** (many requests rebuild one missing key: `@Cacheable(sync = true)`, locks, jittered TTLs); **penetration** (keys that don't exist: cache nulls briefly or use a Bloom filter); **avalanche** (many keys expire together: randomise TTLs).
 - Local in-memory option: **Caffeine** (fastest, per-instance); combine L1 Caffeine + L2 Redis for hot data.
 - `RedisTemplate` / `StringRedisTemplate` for direct use (counters, rate limits, sessions, distributed locks).
 ! Cache reads that are expensive and rarely change; always have a TTL and an eviction story.

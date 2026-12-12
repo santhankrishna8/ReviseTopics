@@ -7,7 +7,8 @@ export type Rating = { lvl: number; date: string };
 
 // Code blocks and tables that scroll sideways must be reachable by keyboard (WCAG 2.1.1). Only the ones that
 // actually overflow become a tab stop, so a sheet with 80 short snippets does not add 80 stops.
-@Directive({ selector: '[scrollRegion]', host: { '[attr.tabindex]': 'overflowing() ? 0 : null', '[attr.role]': 'overflowing() ? "region" : null', '[attr.aria-label]': 'overflowing() ? scrollRegion() : null' } })
+// A "group", not a "region": a sheet can have dozens of these and they should not flood the screen reader's landmark list.
+@Directive({ selector: '[scrollRegion]', host: { '[attr.tabindex]': 'overflowing() ? 0 : null', '[attr.role]': 'overflowing() ? "group" : null', '[attr.aria-label]': 'overflowing() ? scrollRegion() : null' } })
 export class ScrollRegion {
   readonly scrollRegion = input('Code');
   protected readonly overflowing = signal(false);
@@ -96,9 +97,9 @@ export class ScrollRegion {
                     @for (li of b.items; track $index) { <li [innerHTML]="li"></li> }
                   </ul>
                 } @else if (b.k === 'table') {
-                  <div class="table-wrap" [scrollRegion]="c.title + ' table, scrollable'">
+                  <div class="table-wrap" [scrollRegion]="'Table in ' + c.title + ', scrollable'">
                     <table>
-                      <thead><tr>@for (h of b.head; track $index) { <th scope="col" [innerHTML]="h"></th> }</tr></thead>
+                      <thead><tr>@for (h of b.head; track $index) { @if (h) { <th scope="col" [innerHTML]="h"></th> } @else { <th scope="col"><span class="sr-only">Topic</span></th> } }</tr></thead>
                       <tbody>
                         @for (r of b.rows; track $index) {
                           <tr>@for (cell of r; track $index) { <td [innerHTML]="cell"></td> }</tr>
@@ -113,7 +114,7 @@ export class ScrollRegion {
                       <span class="code-title">{{ b.file || b.lang }}</span>
                       <button type="button" class="copy" (click)="copy(b.text, key)">{{ copied() === key ? 'Copied' : 'Copy' }}</button>
                     </figcaption>
-                    <pre [scrollRegion]="(b.file || 'Code example') + ', scrollable'"><code [innerHTML]="b.html"></code></pre>
+                    <pre [scrollRegion]="(b.file || b.lang || 'Code') + ' code in ' + c.title + ', scrollable'"><code [innerHTML]="b.html"></code></pre>
                   </figure>
                 } @else if (b.k === 'asks') {
                   <div class="asks">

@@ -67,7 +67,7 @@ s1.equals(s2);     // true: same characters
 ! static = "shared by the whole class, created once".
 
 ## final vs finally vs finalize
-> **final** prevents change (variable can't be reassigned, method can't be overridden, class can't be extended); **finally** is a block that always runs after `try`; **finalize** was a garbage-collection callback (deprecated, don't use).
+> **final** prevents change (can't reassign a variable, override a method or extend a class). **finally** always runs after `try`. **finalize** was a garbage-collection callback; deprecated, don't use.
 - **Examples:** `final int MAX = 10;` · `final class String` · `try { ... } finally { file.close(); }`.
 - `finally` runs even after `return`; it is skipped only by `System.exit()` or a JVM crash.
 ? final vs finally vs finalize? → `final` makes a variable constant, a method non-overridable, or a class non-extendable. `finally` is the block after try/catch that always runs (for cleanup). `finalize()` was a method the GC called before collecting an object; it is deprecated, so use try-with-resources instead.
@@ -82,7 +82,7 @@ String c = new String("java");   // new object outside the pool: a == c is false
 a.toUpperCase();                 // returns "JAVA"; a is still "java"
 ```
 - **Why immutable:** safe to share between threads, safe as `HashMap` keys (hash cached), secure (file paths, URLs can't be altered), enables the pool.
-? Why is String immutable? → For the String pool (literals are shared, so one change would affect everyone), security (file paths, URLs and class names cannot be altered after checks), thread safety, and cached hash codes, which makes Strings fast HashMap keys.
+? Why is String immutable? → The **String pool** shares literals, so mutating one would change everyone's. Also: security (paths, URLs and class names can't change after checks), thread safety, and a cached hash code, so Strings make fast HashMap keys.
 ! Strings are like printed text: to "change" it, you print a new page.
 
 ## String vs StringBuilder vs StringBuffer
@@ -119,7 +119,7 @@ int sum = Integer.MAX_VALUE + 1;   // -2147483648 (silent overflow)
 
 ## Packages, Imports & Best Practices
 > **Packages** group related classes and control package-private access; imports save typing. Good practice is small classes, clear names and keeping `equals` and `hashCode` together.
-- Packages group classes and control package-private access; `import static` brings in static members; the `module-info.java` module system adds strong encapsulation. Practices: favour immutability, program to interfaces, small classes, try-with-resources, never swallow exceptions, `equals`+`hashCode` together, prefer composition.
+- Packages group classes and control package-private access; `import static` brings in static members; `module-info.java` adds strong encapsulation. Good practice: immutability, program to interfaces, small classes, try-with-resources, never swallow exceptions, `equals` + `hashCode` together, composition over inheritance.
 ! Override `hashCode` whenever you override `equals`.
 
 ### OOP
@@ -199,7 +199,7 @@ class Dog extends Animal {
 ! this = me, super = my parent.
 
 ## Abstract Class vs Interface
-> An **abstract class** is a partially built class that can have state, constructors and concrete methods (single inheritance). An **interface** is a pure **contract** of what a class can do; a class can implement **many** (Java 8+ allows `default` and `static` methods).
+> An **abstract class** is a partly built class: it can have state, constructors and concrete methods (single inheritance). An **interface** is a pure **contract**; a class can implement **many** (Java 8+ adds `default` and `static` methods).
 ```text
                 abstract class      interface
 fields          any                 constants only
@@ -209,7 +209,7 @@ methods         abstract + concrete abstract, default, static
 relationship    "is-a"              "can-do"
 ```
 - **Example:** `abstract class Vehicle` (shared engine code) vs `interface Flyable` (any class that can fly: Bird, Plane).
-? Abstract class vs interface? → An abstract class can have state (fields), constructors, and both abstract and concrete methods, and a class extends only one. An interface defines a contract; since Java 8 it can have default and static methods, but no instance state, and a class can implement many. Use an interface for a capability ("can be compared"), an abstract class for a shared base with common code.
+? Abstract class vs interface? → Abstract class: can have state, constructors, abstract and concrete methods; a class extends only **one**. Interface: a contract; since Java 8 it can have `default` and `static` methods but no instance state; a class can implement **many**. Interface for a capability ('can be compared'), abstract class for shared base code.
 ! Abstract class = half-built house; interface = a job description.
 
 ## Multiple Inheritance & Diamond Problem
@@ -408,7 +408,7 @@ Map    key -> value pairs           HashMap, LinkedHashMap, TreeMap
 - **Collision:** two keys in one bucket are chained in a linked list; from Java 8, a bucket with **8+** entries becomes a **red-black tree** (O(log n)).
 - **Resize:** default capacity 16, **load factor 0.75**: when 12 entries are exceeded, capacity doubles and entries are rehashed.
 - Allows **one null key** and many null values; not thread-safe; no order guaranteed.
-? How does HashMap work internally? → An array of buckets. `put` computes `hashCode()`, picks a bucket with `(n - 1) & hash`, and stores the entry; on a collision entries chain in a list, which becomes a red-black tree past 8. `get` finds the bucket the same way and uses `equals()` to find the key. It resizes (doubles) at 75% full. Average O(1).
+? How does HashMap work internally? → An array of buckets. `put` computes `hashCode()`, picks a bucket with `(n - 1) & hash` and stores the entry; collisions chain in a list, which becomes a red-black tree past 8. `get` finds the bucket, then uses `equals()` to find the key. It doubles at 75% full. Average O(1).
 ! Post office: hashCode picks the PO box, equals picks the right letter in it.
 
 ## HashMap vs LinkedHashMap vs TreeMap
@@ -444,7 +444,7 @@ list.sort(Comparator.comparingDouble(Emp::salary).reversed()); // by salary desc
 ! Comparable = "how I sort myself"; Comparator = "how you want to sort me today".
 
 ## Iterator & Fail-Fast vs Fail-Safe
-> An **Iterator** walks through a collection one element at a time (`hasNext()`, `next()`, `remove()`). **Fail-fast** iterators (`ArrayList`, `HashMap`) throw `ConcurrentModificationException` if the collection is modified during iteration; **fail-safe** ones (`CopyOnWriteArrayList`, `ConcurrentHashMap`) work on a copy/snapshot and don't throw.
+> An **Iterator** walks a collection one element at a time (`hasNext()`, `next()`, `remove()`). **Fail-fast** (`ArrayList`, `HashMap`) throws `ConcurrentModificationException` if the collection changes mid-loop. **Fail-safe** (`CopyOnWriteArrayList`, `ConcurrentHashMap`) works on a snapshot and doesn't throw.
 ```java
 List<Integer> nums = new ArrayList<>(List.of(1, 2, 3, 4));
 // for (Integer n : nums) if (n % 2 == 0) nums.remove(n);  -> ConcurrentModificationException
@@ -486,12 +486,12 @@ static <T> T firstOf(List<T> list) { return list.get(0); }   // generic method
 
 ## Generics: Wildcards & Variance
 > Generics are **invariant**: a `List<Integer>` is not a `List<Number>`. Wildcards restore flexibility: `? extends` to **read**, `? super` to **write** (PECS).
-- Generics are **invariant**: `List<Integer>` is not a `List<Number>`. `List<? extends Number>` reads (producer), `List<? super Integer>` writes (consumer): **PECS**. **Type erasure:** generic types vanish at runtime, so no `new T()` or `instanceof List<String>`.
+- Generics are **invariant**: `List<Integer>` is not a `List<Number>`. `? extends Number` reads (producer), `? super Integer` writes (consumer): **PECS**. **Type erasure**: generics vanish at runtime, so no `new T()` or `instanceof List<String>`.
 ! Producer Extends, Consumer Super.
 
 ## HashMap Internals: Collisions, Treeify, Resize
 > A HashMap is an array of buckets. The hash picks the bucket, collisions chain, long chains become trees and the table doubles when 75% full.
-- Index = `(n-1) & hash`; collisions chain in a bucket; a bucket becomes a **red-black tree** at 8 entries (table size at least 64). Resize doubles capacity at **load factor 0.75**, rehashing keys. `ConcurrentHashMap` locks per bin (CAS), no null keys.
+- Index = `(n-1) & hash`; collisions chain in the bucket; at 8 entries (table size ≥ 64) it becomes a **red-black tree**. Resize doubles capacity at **load factor 0.75** and rehashes. `ConcurrentHashMap` locks per bin (CAS) and allows no null keys.
 ! Good `hashCode` keeps buckets short.
 
 ### Java 8+ Functional Programming

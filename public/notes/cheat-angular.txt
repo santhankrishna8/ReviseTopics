@@ -8,12 +8,12 @@
 - **SPA:** one HTML page loads once; Angular swaps views in the browser without full page reloads.
 - **AngularJS (1.x)** was the old JavaScript framework (controllers, `$scope`, end of life 2021); **Angular (2+)** is a complete TypeScript rewrite.
 - **vs React:** React is a UI library (you choose router, forms, state tools); Angular is a full framework with conventions and DI built in.
-? What is Angular? Angular vs AngularJS? → Angular is Google's TypeScript framework for building single-page applications, with components, dependency injection, routing, forms and HttpClient built in. AngularJS (1.x, 2010) was a JavaScript MVC framework with scopes and two-way watchers; Angular (2016 onwards) is a full rewrite with components, TypeScript and much faster change detection. AngularJS is end-of-life.
+? What is Angular? Angular vs AngularJS? → Angular is Google's TypeScript framework for single-page apps, with components, DI, routing, forms and HttpClient built in. AngularJS (1.x, 2010) was a JavaScript MVC framework with scopes; Angular (2016+) is a full rewrite with components and TypeScript. AngularJS is end-of-life.
 ? How often does Angular release and how long is a version supported? → A major release roughly every six months, each supported for 18 months (6 active plus 12 long-term support).
 ? Why did Angular move to standalone? → Less boilerplate, clearer dependency graphs, simpler lazy loading per component and better tree shaking. NgModules added an indirection that confused many teams.
 ? How does Angular prevent XSS? → It escapes interpolation and sanitizes values bound to innerHTML, styles and URLs according to context; bypassing requires explicit DomSanitizer calls.
 ? Why do Angular HTTP calls not fire? → HttpClient returns cold Observables; the request is sent only when something subscribes (subscribe, async pipe, toSignal).
-? How do you improve Angular application performance? → Lazy-load routes and @defer heavy parts, keep bundles in budget, use OnPush with signals and immutable data, track items in @for, avoid template methods, virtualise long lists, optimise images with NgOptimizedImage, and add SSR or prerendering for faster first paint.
+? How do you improve Angular application performance? → Lazy-load routes and `@defer` heavy parts, keep bundles in budget, use OnPush with signals, track items in `@for`, avoid method calls in templates, virtualise long lists, use `NgOptimizedImage`, and add SSR or prerendering for a faster first paint.
 ! Angular = a fully furnished house; React = a great kitchen you build the house around.
 
 ## Building Blocks
@@ -35,7 +35,7 @@ export class Greeting {
 ```
 - Component styles are **scoped** to that component by default (`ViewEncapsulation.Emulated`).
 ? What is a component? → The building block of an Angular UI: a TypeScript class with `@Component` metadata, a template (HTML) and styles. `selector` is the tag used to place it (`<app-cart>`). The class holds the data and methods the template binds to.
-? How do parent and child components communicate? → Parent to child: an input, `@Input()` or the signal `input()`. Child to parent: an output, `@Output() saved = new EventEmitter()` or `output()`, which the parent listens to with `(saved)="onSaved($event)"`. Unrelated components share a service (with a signal or a BehaviorSubject). The parent can also reach a child with `@ViewChild` or `viewChild()`.
+? How do parent and child components communicate? → Parent to child: `input()` (or `@Input()`). Child to parent: `output()` (or `@Output() saved = new EventEmitter()`), which the parent hears with `(saved)="onSaved($event)"`. Unrelated components share a service with a signal. A parent can also reach a child with `viewChild()`.
 ? Why does my OnPush component not update? → The parent mutated an input object instead of replacing it, or state changed outside Angular (third-party callback, setTimeout in zoneless) without a signal or markForCheck.
 ! Component = a LEGO brick: its own look (template), behaviour (class) and paint (styles).
 
@@ -81,7 +81,7 @@ export class Highlight {
 // <p appHighlight>Hover me</p>
 ```
 - `@HostListener('click')` / `@HostBinding('class.active')` are the decorator versions of the `host` object.
-? What are directives? Structural vs attribute? → Directives add behaviour to elements. Structural directives change the DOM layout by adding or removing elements: `*ngIf`, `*ngFor`, now the built-in `@if`, `@for` and `@switch` blocks. Attribute directives change the look or behaviour of an existing element: `ngClass`, `ngStyle`, or a custom `appHighlight`. Components are directives with a template.
+? What are directives? Structural vs attribute? → Directives add behaviour to elements. Structural ones add or remove elements: `*ngIf`, `*ngFor`, now the built-in `@if`, `@for`, `@switch`. Attribute ones change an existing element: `ngClass`, `ngStyle`, a custom `appHighlight`. A component is a directive with a template.
 ! Attribute directive = paint the furniture; structural directive = add or remove furniture.
 
 ## Built-in Control Flow (@if, @for, @switch)
@@ -270,7 +270,7 @@ sub.unsubscribe();                       // cancelled
 - **Subject:** no initial value; late subscribers miss earlier values.
 - **BehaviorSubject:** has an **initial/current value**; new subscribers get the latest value immediately (perfect for state like the logged-in user).
 - **ReplaySubject(n):** replays the last n values to new subscribers.
-? Subject vs BehaviorSubject vs ReplaySubject? → A Subject is both an Observable and an emitter, with no stored value: late subscribers miss past values. A BehaviorSubject needs an initial value and gives the current value to every new subscriber (good for state such as the current user). A ReplaySubject replays the last N values.
+? Subject vs BehaviorSubject vs ReplaySubject? → A **Subject** is an Observable you can push values into; it stores nothing, so late subscribers miss past values. A **BehaviorSubject** needs an initial value and gives the latest to every new subscriber (current user, state). A **ReplaySubject** replays the last N values.
 ! Subject = live radio; BehaviorSubject = radio that repeats the last song when you tune in; Replay = a podcast.
 
 ## switchMap vs mergeMap vs concatMap vs exhaustMap
@@ -281,7 +281,7 @@ mergeMap    runs all calls in parallel   independent saves
 concatMap   queues, one after another    ordered updates
 exhaustMap  ignores new until done       login / submit button
 ```
-? switchMap vs mergeMap vs concatMap vs exhaustMap? → All map each value to an inner Observable. switchMap cancels the previous inner one (search as you type). mergeMap runs them all in parallel. concatMap queues them one after another in order (saving in sequence). exhaustMap ignores new values while one is running (a login button clicked twice).
+? switchMap vs mergeMap vs concatMap vs exhaustMap? → All map each value to an inner Observable. **switchMap**: cancel the previous one (search as you type). **mergeMap**: run all in parallel. **concatMap**: queue them in order (sequential saves). **exhaustMap**: ignore new values while one runs (double-clicked login).
 ! switch = change channel, merge = all at once, concat = queue, exhaust = "busy, try later".
 
 ## Common RxJS Operators
@@ -339,7 +339,7 @@ export const lazyRoutes: Routes = [
 ];
 ```
 - **Eager** = in the main bundle; **lazy** = per route; **deferred** = part of a template loaded later with `@defer`.
-? How does routing work? What is lazy loading? → You define `Routes` (path to component), provide them with `provideRouter(routes)`, place `<router-outlet>` where views appear, and link with `routerLink`. Lazy loading splits a feature into its own bundle downloaded only when its route is visited: `loadComponent: () => import('./admin').then(m => m.Admin)` or `loadChildren`. It makes the first load faster.
+? How does routing work? What is lazy loading? → Define `Routes` (path → component), add `provideRouter(routes)`, put `<router-outlet>` where views appear, link with `routerLink`. **Lazy loading** puts a feature in its own bundle, downloaded only when its route is visited: `loadComponent: () => import('./admin').then(m => m.Admin)` or `loadChildren`. The first load gets faster.
 ? How do you lazy-load a feature? → Use loadComponent or loadChildren with a dynamic import in the route; the bundler splits it into a chunk that loads on first navigation. Preloading strategies can fetch it in the background.
 ! Don't carry every suitcase; fetch one when you reach that city.
 
@@ -460,7 +460,7 @@ ngOnDestroy          cleanup: unsubscribe, clear timers
 - **Default (Eager):** checks every component on every event. **OnPush** (default in Angular 22): checks a component only when an **input reference** changes, an **event** fires inside it, a **signal** it reads changes, or the `async` pipe emits.
 - **Zone.js vs zoneless:** zone.js triggered checks after every async event; modern Angular is **zoneless**, driven by signals and events (faster, smaller).
 - Trap: mutating an array/object (`list.push(x)`) isn't seen by OnPush; create a new reference (`list = [...list, x]`).
-? What is change detection? What does OnPush do? → Change detection checks components and updates the DOM when data changes. Classically zone.js triggered it after every event, timer or HTTP call. With `ChangeDetectionStrategy.OnPush`, a component is checked only when an input reference changes, an event fires inside it, an `async` pipe or signal it reads updates, or you mark it. It makes apps faster; newer Angular versions are zoneless and signal-driven.
+? What is change detection? What does OnPush do? → Change detection checks components and updates the DOM when data changes. Classically zone.js triggered it after every event, timer or HTTP call. With `OnPush`, a component is checked only when an input reference changes, an event fires inside it, a signal or `async` pipe it reads updates, or you mark it. Newer Angular is zoneless and signal-driven.
 ? How does Angular change detection work? → Angular walks the component tree from the root, re-evaluates template bindings and updates changed DOM. Runs are scheduled by zone.js after async events in older apps, or by signals, events and markForCheck in zoneless apps.
 ! Default = checking every room every minute; OnPush = only rooms with a bell rung.
 
@@ -894,7 +894,7 @@ ngOnDestroy             once, before removal: unsubscribe, clear timers, detach 
 })
 export class UserModule {}
 ```
-- **Root module** (`AppModule`) bootstraps the app. **Feature modules** group a business area (often lazy-loaded). **Shared module** holds common components, directives and pipes reused everywhere (**declare and export** them; avoid putting singleton services in it). **Core module** holds app-wide singleton services, imported **once** in the root.
+- **Root module** (`AppModule`) bootstraps the app. **Feature modules** group a business area (often lazy-loaded). **Shared module**: common components, directives and pipes (declare and export them; no singleton services). **Core module**: app-wide singleton services, imported once in the root.
 - **`forRoot()` / `forChild()`:** pattern for modules that provide services once at the root (`RouterModule.forRoot(routes)`) and routes per feature (`forChild`).
 - A declarable (component, directive, pipe) can belong to **only one** module.
 - **`entryComponents`** was needed for dynamically created components before Ivy; **deprecated and removed since Angular 9**, no longer needed.
