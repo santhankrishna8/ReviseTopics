@@ -147,7 +147,7 @@ Weeks 7-8  practice: 2-3 timed problems a week, drawn on paper
 > **Requirements:** create a short link, redirect fast, optional custom alias and expiry, basic analytics. **Read-heavy** (about 100 reads per write), highly available, links must not collide.
 - **Estimate:** 100M new links a month is about 40 writes/s and about 4,000 reads/s. Five years is 6 billion links times about 0.5 KB, about 3 TB (a KV store handles it; shard by key).
 - **API:** `POST /links {url, alias?, ttl?}` returns the short URL. `GET /{key}` returns **301/302** to the long URL.
-- **Key generation:** a **7-character base62** key gives 62^7, about 3.5 trillion. Options: (1) **counter** converted to base62, with each app server leasing a **range** of ids to avoid a central bottleneck, (2) **random key** with a uniqueness check and retry, (3) hash of the URL with collision handling (same URL gives same key).
+- **Key generation:** a **7-character base62** key gives 62^7, about 3.5 trillion. Options: (1) a **counter** turned into base62, with each app server leasing a **range** of ids to avoid a central bottleneck; (2) a **random key** with a uniqueness check and retry; (3) a hash of the URL with collision handling (same URL, same key).
 - **Storage:** key-value (DynamoDB, Cassandra) or SQL sharded by key hash. Index only the key.
 - **Read path:** CDN or **Redis** cache for hot keys (about 20% of keys serve 80% of traffic), then the DB.
 - **Redirect code:** **301** is cached by browsers (less load, but you lose analytics); **302** goes through you every time, so analytics and expiry work.
@@ -306,7 +306,7 @@ on request: refill = elapsed * rate; tokens = min(cap, tokens + refill); if toke
 ! SOLID = fewer reasons to touch old code.
 
 ## Layered vs Clean vs Hexagonal
-> Architectures differ in **which way dependencies point**. Clean and hexagonal keep the domain free of frameworks and databases.
+> Architectures differ in **which way dependencies point**. Clean and hexagonal put the **domain in the centre**, free of frameworks and databases; everything else plugs in from outside.
 - **Layered:** controller -> service -> repository -> DB; simple, but the domain depends on the DB. **Hexagonal (ports and adapters) / Clean:** the domain sits in the centre; DB, web and queues are adapters behind interfaces, so dependencies point inward.
 - Benefit: swap infrastructure and test the domain without a DB.
 ! Dependencies point toward the domain.
@@ -347,7 +347,7 @@ subject.subscribe(e -> notifyUser(e));                                          
 ### More System Design Concepts
 
 ## PACELC, Consistency Models & Strangler Fig
-> Beyond CAP: trade **latency against consistency** even when nothing is broken, know the consistency models, and migrate monoliths gradually with the strangler fig.
+> Beyond CAP: even with no failure you trade **latency against consistency**. Know the consistency models, and migrate a monolith gradually with the **strangler fig**.
 - **PACELC:** if Partitioned choose A or C; Else (normal operation) choose Latency or Consistency. Dynamo-style: PA/EL; banking DB: PC/EC.
 - Consistency levels: strong, **eventual**, read-your-writes, causal. **Strangler fig:** migrate a monolith by routing features one at a time to new services behind a facade.
 ! Even without partitions you trade latency for consistency.

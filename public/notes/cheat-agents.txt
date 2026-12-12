@@ -3,7 +3,7 @@
 ### Foundations
 
 ## What Is an AI Agent?
-> An **agent** is an LLM that **decides its own next steps in a loop**: it picks a tool, runs it, reads the result, and repeats until the goal is met. A **workflow** has steps fixed by your code; a **chatbot** only replies.
+> An **agent** is an LLM that **picks its own next steps in a loop**: choose a tool, run it, read the result, repeat until the goal is met. A **workflow** has steps fixed by your code; a **chatbot** only replies.
 | | Chatbot | Workflow | Agent |
 |---|---|---|---|
 | Who decides the steps | Nobody (one reply) | Your code | The model |
@@ -13,8 +13,8 @@
 | Good for | Q&A | Known processes | Open-ended tasks |
 - The loop: **observe → think → act (tool) → observe result → …** until done or a budget is hit.
 ? Workflow or agent: how do you decide? → If you can write the steps down, build a workflow. Use an agent only when the path depends on what is found along the way, and success can be checked.
-? What is an AI agent? → An LLM that works in a loop to reach a goal: it decides the next step, calls a tool (search, code, an API, a database), looks at the result, and repeats until done. The parts: the model (reasoning), tools (actions), memory (context and state), and instructions or guardrails.
-? What are the layers of an agentic AI system? → Interface (chat, API, Slack), orchestration (the loop or graph that decides the next step), the model, context and memory, knowledge (RAG, SQL, search), tools and actions (function calling, MCP, sandboxes), guardrails and governance, evaluation and observability, and infrastructure (hosting, queues, state, caching, cost limits).
+? What is an AI agent? → An LLM working in a loop toward a goal: it decides the next step, calls a tool (search, code, an API, a database), looks at the result, and repeats until done. Parts: the model (reasoning), tools (actions), memory (context and state), and instructions or guardrails.
+? What are the layers of an agentic AI system? → Interface (chat, API, Slack), orchestration (the loop or graph), model, context and memory, knowledge (RAG, SQL, search), tools and actions (function calling, MCP, sandboxes), guardrails, evaluation and observability, and infrastructure (hosting, queues, state, caching, cost limits).
 ! Workflow = your code is the boss. Agent = the model is the boss.
 
 ## Autonomy Levels and When Not to Use an Agent
@@ -22,7 +22,7 @@
 ```text
 L0 single LLM call → L1 workflow / chain (code decides) → L2 router + single tool → L3 agent loop → L4 multi-agent, long-running
 ```
-- **Do not use an agent when**: the steps are known (workflow), latency or cost budgets are tight at high volume, correctness must be perfect and cannot be verified automatically, there are no good tools, or you cannot measure success.
+- **Do not use an agent when**: the steps are known (use a workflow), latency or cost budgets are tight, correctness must be perfect and can't be checked automatically, there are no good tools, or you can't measure success.
 ? When would you not use an agent? → Known steps, strict latency or cost, no way to verify the result, or no reliable tools.
 ! Boring and predictable beats clever and flaky.
 
@@ -52,7 +52,7 @@ return "Stopped: step budget reached"
 Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context and memory → Knowledge (RAG, SQL) → Tools (functions, MCP, sandboxed code) → Guardrails → Eval and tracing
 ```
 ? Where does RAG sit in an agent architecture? → As a knowledge tool: the agent decides when to call `search_docs`. Fine-tuning shapes the model's behaviour underneath.
-? Chatbot vs workflow vs agent? → A chatbot answers messages. A workflow is a fixed pipeline where code decides the steps and the LLM fills them (classify, then extract, then summarise). An agent lets the LLM choose the steps and tools dynamically. Use the simplest that works: workflows are more predictable and cheaper.
+? Chatbot vs workflow vs agent? → A chatbot answers messages. A workflow is a fixed pipeline: code decides the steps and the LLM fills them (classify, extract, summarise). An agent lets the LLM choose the steps and tools. Use the simplest that works; workflows are more predictable and cheaper.
 ? What memory does an agent have? → Short-term: the conversation and scratchpad in the context window. Long-term: facts and past interactions in a database or vector store, retrieved when relevant. Plus state: the task's progress, saved in checkpoints so it can resume.
 ? Single agent vs multi-agent? → One agent with good tools is simpler and usually enough. Multi-agent systems split work between specialised agents (researcher, writer, reviewer) under a supervisor or as a pipeline: useful for complex tasks with separable roles, but harder to debug and more expensive.
 ? How do you make agents safe and reliable? → Least-privilege tools, input validation, step and cost limits, timeouts, human approval for risky actions (payments, deletes, emails), sandboxed code execution, logging and tracing every step, prompt-injection defences, and evaluation on real tasks.
@@ -120,14 +120,14 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 ! A tool is an API designed for a reader with no manual.
 
 ## MCP: What and Why
-> **MCP (Model Context Protocol)** is an open standard that lets any AI application connect to any tool or data source through one protocol. It replaces **M×N custom integrations** with **M clients + N servers**. Think "USB-C for AI tools".
+> **MCP (Model Context Protocol)** is an open standard that connects any AI app to any tool or data source through one protocol. It turns **M×N custom integrations** into **M clients + N servers**. Think 'USB-C for AI tools'.
 - **Host** = the AI app (an IDE, a chat app); it enforces policy and creates one **client** per **server**. **Server** = exposes capabilities for one system (GitHub, a database, your API), locally or remotely.
 - Messages are **JSON-RPC 2.0** (`tools/list`, `tools/call`, `resources/read`).
 - Created by Anthropic; donated to the Agentic AI Foundation (Linux Foundation) in December 2025.
 ? What problem does MCP solve? → Without it every app needs bespoke code for every tool. With MCP, write a server once and every MCP-capable client can use it.
 ? What is MCP (Model Context Protocol)? → An open standard from Anthropic for connecting AI applications to tools and data. Instead of writing a custom integration for every app and service, a service exposes one MCP server, and any MCP client (Claude, IDEs, agent frameworks) can use it. "USB-C for AI tools."
 ? What transports does MCP use? → stdio for local servers started as a subprocess, and Streamable HTTP for remote servers (it replaced the older HTTP plus SSE transport). Messages are JSON-RPC 2.0.
-? How does authorization work for remote MCP servers? → OAuth 2.1: the server acts as a resource server, advertises its authorization server via Protected Resource Metadata on a 401, and clients obtain tokens with authorization code plus PKCE and a resource indicator that binds the token to that server.
+? How does authorization work for remote MCP servers? → OAuth 2.1. The MCP server is a resource server; on a 401 it points to its authorization server (Protected Resource Metadata). Clients get tokens with the authorization code flow + PKCE and a resource indicator that ties the token to that server.
 ? Function calling vs MCP? → Function calling is how one model API lets the model request a tool call. MCP is a protocol for packaging and discovering tools and data across many apps. MCP tools end up as function calls to the model.
 ? What message format does MCP use? → JSON-RPC 2.0 requests, responses and notifications, with methods such as tools/list, tools/call and resources/read.
 ? How does a classic MCP session start? → The client sends initialize with its protocol version and capabilities, the server answers with its own, and the client confirms with notifications/initialized before normal requests.
@@ -146,7 +146,7 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 | Prompts | The user | Reusable prompt templates | "/summarise-pr" |
 - Client-side features also exist: **sampling** (the server asks the host's model to generate), **roots** (which folders a server may see) and **elicitation** (ask the user for input).
 ? When should something be a resource rather than a tool? → When it is data to read into context without side effects, chosen by the app or user. A tool is for actions or computed results the model decides to invoke.
-? What are the MCP roles and primitives? → The host is the AI app, which runs an MCP client per server it connects to; the server exposes capabilities. Primitives: tools (functions the model can call; model-controlled), resources (read-only data such as files or records; application-controlled), and prompts (reusable templates; user-controlled).
+? What are the MCP roles and primitives? → The **host** is the AI app; it runs one MCP **client** per server. The **server** exposes capabilities: **tools** (functions the model calls; model-controlled), **resources** (read-only data like files or records; app-controlled), **prompts** (reusable templates; user-controlled).
 ? What are MCP's three server primitives? → Resources (read-only data identified by URIs, application-controlled), tools (executable functions with JSON Schema inputs, model-controlled) and prompts (reusable templates with arguments, user-controlled).
 ! Tools act, resources inform, prompts guide.
 
@@ -181,7 +181,7 @@ if __name__ == "__main__":
 
 ## MCP Security and Authorization
 > MCP servers act with real power, so treat them as untrusted code: authenticate with **OAuth**, scope permissions, and guard against prompt injection and tool poisoning.
-- **stdio** servers get credentials from their environment. **Remote** servers use **OAuth 2.1**: the MCP server is a resource server, a separate authorization server issues tokens, and clients use the **authorization code flow with PKCE** and bind the token to the server with the `resource` parameter.
+- **stdio** servers get credentials from their environment. **Remote** servers use **OAuth 2.1**: the MCP server is a resource server, a separate authorization server issues tokens, and clients use the **authorization code flow + PKCE**, binding the token to the server with the `resource` parameter.
 - **Server rules**: validate the token **audience**; **never pass the client's token through** to upstream APIs (that creates a **confused deputy**); no secrets in results or logs; request **minimal scopes**; enforce per-user authorisation inside every tool.
 - **MCP-specific threats**: **tool poisoning** (malicious instructions hidden in tool descriptions), tool results carrying injected text, malicious servers, and over-broad permissions.
 ? How would you secure a database-query MCP tool? → Read-only database user, parameterised queries or an allow-listed query builder, row-level permissions for the caller, size and time limits, audit logs, and no raw SQL from the model.
@@ -235,7 +235,7 @@ if __name__ == "__main__":
 ### Safety and Production
 
 ## Threat Model and the Lethal Trifecta
-> An agent that reads untrusted content and can act is a **confused deputy** waiting to happen. The **lethal trifecta**: **private data access + exposure to untrusted content + ability to communicate externally**. Together they allow data theft via prompt injection. **Remove at least one leg.**
+> An agent that reads untrusted content and can also act is a **confused deputy** waiting to happen. The **lethal trifecta**: **private data + untrusted content + a way to communicate externally**. Together they allow data theft via prompt injection. **Remove at least one.**
 - Example: an email assistant (private mail) reads a message containing hidden instructions (untrusted content) and is told to forward your inbox (external communication).
 ? Why can't prompt injection be fixed with a better system prompt? → Instructions and data are the same kind of token to the model; it cannot reliably separate them. Defences must be architectural: permissions, isolation, approvals.
 ? How do you secure an agent that can read email and send messages? → Break the trifecta: read-only by default, send only to the verified user, human approval for outbound actions, content from emails treated as data with no tool access in that context.
@@ -280,7 +280,7 @@ if __name__ == "__main__":
 ### Agentic Coding Tools
 
 ## How Agentic Coding Tools Work
-> A coding **assistant** suggests code you apply. An agentic coding tool like **Claude Code** is given a goal and works in a loop: **gather context** (search and read files) → **act** (edit files, run commands, call MCP tools) → **verify** (run tests, type checks, the app) → repeat. You stay in control: approve actions, interrupt, review diffs.
+> A coding **assistant** suggests code you apply. An agentic tool like **Claude Code** takes a goal and loops: **gather context** (search, read files) → **act** (edit files, run commands, call MCP tools) → **verify** (tests, type checks, the app) → repeat. You stay in control: approve actions, interrupt, review diffs.
 - **Extension points**: a committed project instructions file (`CLAUDE.md`), **skills and slash commands**, **subagents**, **hooks** (shell commands on events: format, lint, block), **MCP servers**, plugins, and shared permission rules.
 - **Headless mode** (`claude -p`) runs it in scripts and CI with an allow-list of tools and structured output.
 ? What makes it "agentic" rather than autocomplete? → It pursues a goal over many steps: explores, edits, runs commands, observes results and iterates, instead of only suggesting text.

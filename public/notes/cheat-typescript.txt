@@ -52,7 +52,7 @@ function fail(msg: string): never { throw new Error(msg); }
 function log(msg: string): void { console.log(msg); }
 ```
 - Use `unknown` for API responses and caught errors instead of `any`.
-? any vs unknown vs never vs void? → `any` turns type checking off: anything goes, avoid it. `unknown` also accepts anything, but you must narrow it (`typeof x === 'string'`) before using it: the safe `any`. `void` means a function returns nothing useful. `never` means a value that can never happen: a function that always throws, or the leftover case after exhaustive checks.
+? any vs unknown vs never vs void? → `any` turns type checking off: anything goes, avoid it. `unknown` accepts anything too, but you must narrow it (`typeof x === 'string'`) before use: the safe `any`. `void`: a function returns nothing useful. `never`: a value that can't happen (a function that always throws, or the leftover case after exhaustive checks).
 ! any = no seatbelt; unknown = seatbelt you must buckle before driving.
 
 ## Union, Intersection & Literal Types
@@ -89,7 +89,7 @@ interface User {
 }
 interface Admin extends User { role: 'admin' }   // extend
 ```
-? interface vs type? → Both describe object shapes. An interface can be extended with `extends` and reopened (declaration merging), and is preferred for object contracts and classes to implement. A `type` alias can also name unions, intersections, tuples, primitives and mapped or conditional types: `type Status = 'open' | 'closed'`. Either is fine for plain objects; be consistent.
+? interface vs type? → Both describe object shapes. An interface can be extended with `extends` and reopened (declaration merging); prefer it for object contracts and classes to implement. A `type` alias can also name unions, intersections, tuples, primitives and mapped or conditional types: `type Status = 'open' | 'closed'`. Either is fine for plain objects; be consistent.
 ? What is the difference between `type` and `interface` once more, briefly? → Interfaces merge and suit object contracts and class implementation. Types express unions, tuples, mapped and conditional types.
 ! An interface is a contract: "any object with these fields fits".
 
@@ -620,7 +620,7 @@ const nums = [1, null, 2].filter((x): x is number => x !== null);   // number[] 
 ! `x is T` returns boolean; `asserts x is T` throws or narrows.
 
 ## this Parameter, this Types & Callbacks
-> Control and check the value of `this`.
+> JavaScript's `this` changes with how a function is called. TypeScript lets you **declare what `this` must be** (a fake first parameter) and use the **`this` type** so chained methods keep the subclass type.
 ```ts
 function greet(this: { name: string }, greeting: string) { return `${greeting}, ${this.name}`; }
 greet.call({ name: 'Asha' }, 'Hi');

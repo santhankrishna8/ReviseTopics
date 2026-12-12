@@ -3,11 +3,11 @@
 ### Basics
 
 ## ORM, JPA, Hibernate & Spring Data JPA
-> **ORM** maps Java objects to database tables. **JPA** (Jakarta Persistence) is the **specification** (interfaces and annotations). **Hibernate** is the most popular **implementation** of JPA. **Spring Data JPA** is a layer on top that generates repositories so you write almost no DAO code.
+> **ORM** maps Java objects to database tables. **JPA** (Jakarta Persistence) is the **specification** (interfaces and annotations). **Hibernate** is the most popular **implementation**. **Spring Data JPA** sits on top and generates repositories, so you write almost no DAO code.
 - **JDBC:** you write SQL and map `ResultSet` rows by hand.
 - **JPA/Hibernate:** you work with objects; Hibernate generates the SQL.
 - **Spring Data JPA:** `interface UserRepository extends JpaRepository<User, Long>` gives CRUD for free.
-? What is ORM? JPA vs Hibernate vs Spring Data JPA? → ORM (Object-Relational Mapping) maps Java classes to tables and objects to rows, so you work with objects instead of writing SQL by hand. JPA is the specification (the interfaces and annotations). Hibernate is the most used implementation of JPA. Spring Data JPA sits on top and generates repositories, so you write only interfaces.
+? What is ORM? JPA vs Hibernate vs Spring Data JPA? → ORM maps Java classes to tables and objects to rows, so you work with objects instead of hand-written SQL. JPA is the specification (interfaces and annotations). Hibernate is the most-used implementation. Spring Data JPA sits on top and generates repositories: you write only interfaces.
 ! JPA = the rulebook, Hibernate = the player, Spring Data = the coach that does the paperwork.
 
 ## Object-Relational Impedance Mismatch
@@ -490,9 +490,9 @@ spring.datasource.hikari.leak-detection-threshold=20000
 ? What is an entity? Which annotations are required? → A Java class mapped to a table. It needs `@Entity`, an `@Id` field and a no-argument constructor. Common extras: `@Table(name = ...)`, `@Column`, `@GeneratedValue`, `@Enumerated(EnumType.STRING)`, `@Transient` (not stored).
 ? CrudRepository vs JpaRepository? → `CrudRepository` gives basic save, find, delete and count. `PagingAndSortingRepository` adds paging and sorting. `JpaRepository` extends both and adds JPA extras: `flush`, `saveAndFlush`, batch deletes, `findAll` returning a List.
 ? What are the relationship annotations? → `@OneToOne`, `@OneToMany`, `@ManyToOne`, `@ManyToMany`. Example: one Department has many Employees (`@OneToMany(mappedBy = "department")`), and each Employee has one Department (`@ManyToOne` with `@JoinColumn(name = "dept_id")`).
-? What is the owning side and mappedBy? → The owning side holds the foreign key and controls the relationship in the database: in one-to-many it is the `@ManyToOne` side. The other side uses `mappedBy` to say "this is mapped by the field on the other entity"; changes made only on the mappedBy side are not saved.
+? What is the owning side and mappedBy? → The owning side holds the foreign key and controls the relationship in the database (in one-to-many, the `@ManyToOne` side). The other side uses `mappedBy` to say 'the other entity's field owns this'; changes made only on the mappedBy side are not saved.
 ? What is LazyInitializationException? → Accessing a lazy association after the session or transaction has closed, so Hibernate cannot load it any more. Fix by fetching it inside the transaction (`JOIN FETCH`, `@EntityGraph`) or mapping to a DTO in the service layer. Do not "fix" it with EAGER everywhere or open-in-view.
-? What is the first-level cache and dirty checking? → The persistence context caches every entity loaded in the current transaction, so finding the same id twice runs one query and returns the same object. It also snapshots them: at commit Hibernate compares and issues UPDATEs for changed entities automatically, without calling `save()`. That is dirty checking.
+? What is the first-level cache and dirty checking? → The persistence context caches every entity loaded in the transaction, so finding the same id twice runs one query and returns the same object. It also keeps a snapshot: at commit Hibernate compares and issues UPDATEs for changed entities, with no `save()` call. That is dirty checking.
 ? JPQL vs native query? → JPQL queries entities and fields (`SELECT e FROM Employee e WHERE e.salary > :min`) and is database independent. A native query is plain SQL (`nativeQuery = true`) for database-specific features. Both use `@Query` in Spring Data.
 ? What does spring.jpa.hibernate.ddl-auto do? → It controls schema generation: `none`, `validate` (check the tables match the entities), `update` (alter tables, never in production), `create`, `create-drop` (for tests). In production use `validate` with Flyway or Liquibase migrations.
 ? findById vs getReferenceById? → `findById` queries now and returns an `Optional` (empty if missing). `getReferenceById` (the old `getOne`, Hibernate's `load`) returns a lazy proxy without a query; it throws `EntityNotFoundException` only when you touch it. Use the reference to set a foreign key cheaply.
