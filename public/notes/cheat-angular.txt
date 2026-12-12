@@ -8,6 +8,12 @@
 - **SPA:** one HTML page loads once; Angular swaps views in the browser without full page reloads.
 - **AngularJS (1.x)** was the old JavaScript framework (controllers, `$scope`, end of life 2021); **Angular (2+)** is a complete TypeScript rewrite.
 - **vs React:** React is a UI library (you choose router, forms, state tools); Angular is a full framework with conventions and DI built in.
+? What is Angular? Angular vs AngularJS? → Angular is Google's TypeScript framework for building single-page applications, with components, dependency injection, routing, forms and HttpClient built in. AngularJS (1.x, 2010) was a JavaScript MVC framework with scopes and two-way watchers; Angular (2016 onwards) is a full rewrite with components, TypeScript and much faster change detection. AngularJS is end-of-life.
+? How often does Angular release and how long is a version supported? → A major release roughly every six months, each supported for 18 months (6 active plus 12 long-term support).
+? Why did Angular move to standalone? → Less boilerplate, clearer dependency graphs, simpler lazy loading per component and better tree shaking. NgModules added an indirection that confused many teams.
+? How does Angular prevent XSS? → It escapes interpolation and sanitizes values bound to innerHTML, styles and URLs according to context; bypassing requires explicit DomSanitizer calls.
+? Why do Angular HTTP calls not fire? → HttpClient returns cold Observables; the request is sent only when something subscribes (subscribe, async pipe, toSignal).
+? How do you improve Angular application performance? → Lazy-load routes and @defer heavy parts, keep bundles in budget, use OnPush with signals and immutable data, track items in @for, avoid template methods, virtualise long lists, optimise images with NgOptimizedImage, and add SSR or prerendering for faster first paint.
 ! Angular = a fully furnished house; React = a great kitchen you build the house around.
 
 ## Building Blocks
@@ -28,6 +34,9 @@ export class Greeting {
 }
 ```
 - Component styles are **scoped** to that component by default (`ViewEncapsulation.Emulated`).
+? What is a component? → The building block of an Angular UI: a TypeScript class with `@Component` metadata, a template (HTML) and styles. `selector` is the tag used to place it (`<app-cart>`). The class holds the data and methods the template binds to.
+? How do parent and child components communicate? → Parent to child: an input, `@Input()` or the signal `input()`. Child to parent: an output, `@Output() saved = new EventEmitter()` or `output()`, which the parent listens to with `(saved)="onSaved($event)"`. Unrelated components share a service (with a signal or a BehaviorSubject). The parent can also reach a child with `@ViewChild` or `viewChild()`.
+? Why does my OnPush component not update? → The parent mutated an input object instead of replacing it, or state changed outside Angular (third-party callback, setTimeout in zoneless) without a signal or markForCheck.
 ! Component = a LEGO brick: its own look (template), behaviour (class) and paint (styles).
 
 ## Standalone Components vs NgModules
@@ -35,6 +44,7 @@ export class Greeting {
 - **Example:** `@Component({ selector: 'app-cart', imports: [CurrencyPipe, RouterLink], ... })` instead of declaring `CartComponent` in `AppModule.declarations`.
 - **Bootstrap without AppModule:** `bootstrapApplication(App, appConfig)` in `main.ts`, with app-wide providers in `app.config.ts`.
 - **Benefits:** less boilerplate, clearer dependencies, easier lazy loading. Standalone and NgModule code can be **mixed** in one app during migration.
+? NgModule vs standalone components? → NgModules grouped components and declared what each one can use. Standalone components (the default since Angular 17–19) import what they need directly with `imports: [...]`, so no module is needed. New apps bootstrap with `bootstrapApplication(App, appConfig)`.
 ! Standalone = each brick carries its own instructions instead of one big manual for all.
 
 ## Angular CLI
@@ -55,6 +65,8 @@ export class Greeting {
 ```
 - `[(ngModel)]` is "banana in a box": `[ngModel]` + `(ngModelChange)` combined.
 - Attribute binding `[attr.aria-label]` when there's no DOM property; also `[class.active]` and `[style.width.px]`.
+? What are the types of data binding? → Interpolation `{{ name }}` (class to view, text), property binding `[src]="url"` (class to view, DOM property), event binding `(click)="save()"` (view to class), and two-way binding `[(ngModel)]="name"` (both ways: property plus event).
+? What are the four kinds of data binding? → Interpolation and property binding (component to view), event binding (view to component), and two-way binding combining both.
 ! Square brackets push data in, round brackets listen for events, both = two-way.
 
 ## Directives
@@ -69,6 +81,7 @@ export class Highlight {
 // <p appHighlight>Hover me</p>
 ```
 - `@HostListener('click')` / `@HostBinding('class.active')` are the decorator versions of the `host` object.
+? What are directives? Structural vs attribute? → Directives add behaviour to elements. Structural directives change the DOM layout by adding or removing elements: `*ngIf`, `*ngFor`, now the built-in `@if`, `@for` and `@switch` blocks. Attribute directives change the look or behaviour of an existing element: `ngClass`, `ngStyle`, or a custom `appHighlight`. Components are directives with a template.
 ! Attribute directive = paint the furniture; structural directive = add or remove furniture.
 
 ## Built-in Control Flow (@if, @for, @switch)
@@ -90,12 +103,14 @@ export class Highlight {
 ```
 - **Pure pipe** (default) re-runs only when its input **reference** changes; **impure** (`pure: false`) runs on every change detection (slower).
 - Custom pipe: a class with `@Pipe({ name: 'truncate' })` and a `transform(value, ...args)` method.
+? What are pipes? Pure vs impure? → Pipes transform values in templates: `{{ price | currency:'INR' }}`, `date`, `uppercase`, `async`. A pure pipe (the default) re-runs only when its input reference changes, so it is fast. An impure pipe runs on every change detection cycle (like `async`); use it rarely.
 ! A pipe is an Instagram filter: same photo, different look.
 
 ## ng-template, ng-container & ng-content
 > **ng-template** defines HTML that is **not rendered** until used; **ng-container** groups elements **without adding a DOM node**; **ng-content** is a slot where a parent **projects** its own content into a child.
 - **Example:** a reusable `<app-card>` with `<ng-content>` so each page puts its own body inside the card.
 - `ngTemplateOutlet` renders an `ng-template` with context data.
+? `ng-container` vs `ng-template`? → ng-container groups elements without rendering a wrapper; ng-template defines a fragment that renders only when something instantiates it (control flow, ngTemplateOutlet).
 ! template = a stencil kept in a drawer; container = invisible box; content = a picture frame for the parent's picture.
 
 ## Renderer2 & ElementRef
@@ -140,6 +155,7 @@ export class Search {
 }
 ```
 - Old `@ViewChild(..., { static: true })` resolves before `ngOnInit` (element always present); `static: false` after `ngAfterViewInit`.
+? viewChild vs contentChild? → viewChild queries elements in the component's own template; contentChild queries content projected into it from the parent.
 ! ViewChild = things I drew myself; ContentChild = things someone handed me.
 
 ## Sharing Data Between Components
@@ -149,6 +165,7 @@ export class Search {
 - **Unrelated components:** a shared **service** holding a signal or `BehaviorSubject`.
 - **Via the URL:** route params and query params.
 - **State libraries:** NgRx / signal stores for large apps.
+? How do sibling components share data? → Through a shared service holding signals or a BehaviorSubject, or by lifting the state to a common parent and passing it down.
 ! Close relatives talk directly; strangers use a shared notice board (service).
 
 ## Smart vs Dumb Components
@@ -179,6 +196,8 @@ export class CartService {
 }
 ```
 - `providedIn: 'root'` = app-wide **singleton**, tree-shakable (removed from the bundle if unused).
+? What happens if you provide a service in a component? → Each instance of that component gets its own service instance, shared by its descendants and destroyed with the component.
+? Why expose `asObservable()` from a service? → So consumers can subscribe but cannot call next(), keeping state changes inside the service.
 ! Components are the shop counters; services are the stockroom behind them.
 
 ## Dependency Injection
@@ -191,6 +210,7 @@ export class ProductPage {
 ```
 - **Benefits:** loose coupling, easy testing (swap in a mock), one shared instance.
 - `inject()` works only during construction (field initialisers, constructor, guards, interceptors).
+? What is a service and dependency injection in Angular? → A service is a class for logic and data shared across components (API calls, state). `@Injectable({ providedIn: 'root' })` registers one app-wide singleton. Components get it through the constructor or `inject(UserService)`. Angular's hierarchical injectors can also provide a fresh instance per component.
 ! Like a restaurant: you don't cook (new); you order, and the kitchen (injector) delivers.
 
 ## Providers & Injector Hierarchy
@@ -198,6 +218,7 @@ export class ProductPage {
 - **Example:** `{ provide: API_URL, useValue: 'https://api.shop.com' }` then `inject(API_URL)`; a `WizardState` service in a wizard component's `providers` gives each wizard its own state.
 - `useClass` (swap implementation), `useValue` (config object), `useFactory` (computed), `useExisting` (alias). `InjectionToken` for non-class values like an API URL.
 - Providing a service in a component's `providers` gives **each component instance its own copy**.
+? Explain hierarchical injectors. → Element injectors follow the component tree (component and directive providers); environment injectors cover root and lazy routes. Lookup walks up element injectors, then environment injectors, ending in NullInjectorError.
 ! Ask your parent; if they don't have it, they ask theirs, up to the root.
 
 ## Resolution Modifiers & Migration
@@ -217,6 +238,11 @@ export class Counter {
 }
 ```
 - `signal` (read with `count()`, write with `set`/`update`) · `computed` (derived, read-only) · `effect` (run side effects like logging when signals change) · `linkedSignal` (resettable derived value) · `resource`/`httpResource` (async data).
+? What are signals? → Reactive values: `count = signal(0)`, read with `count()`, change with `set` or `update`. `computed()` derives a value that updates automatically; `effect()` runs side effects when signals change. Angular knows exactly which views depend on which signals, so it updates less, which enables zoneless change detection.
+? signal vs computed vs effect? → signal is writable state; computed is a read-only, lazily evaluated, memoised derivation; effect runs side effects when the signals it reads change.
+? Why should you not set signals inside an effect? → It creates hidden data flow, extra change detection cycles and possible loops. Derive values with computed or linkedSignal instead.
+? Why did my signal not update the view after mutating an array? → Signals compare with Object.is; pushing into the same array keeps the same reference, so no change is detected. Update immutably.
+? How do signals enable zoneless Angular? → Signal writes tell Angular precisely which views are dirty, so it no longer needs zone.js to guess when async work may have changed state.
 ! A signal is a spreadsheet cell: change it and every formula using it recalculates.
 
 ## Signals vs Observables
@@ -233,6 +259,7 @@ const obs$ = interval(1000);             // nothing happens yet (lazy)
 const sub = obs$.subscribe(v => console.log(v));   // starts: 0, 1, 2...
 sub.unsubscribe();                       // cancelled
 ```
+? Observable vs Promise? → A Promise gives one value, starts immediately and cannot be cancelled. An Observable can emit many values over time, is lazy (nothing happens until you subscribe), can be cancelled by unsubscribing, and has operators (`map`, `filter`, `switchMap`). HttpClient returns Observables.
 ! Promise = one parcel delivered once; Observable = a newspaper subscription you can cancel.
 
 ## Subject vs BehaviorSubject vs ReplaySubject
@@ -241,6 +268,7 @@ sub.unsubscribe();                       // cancelled
 - **Subject:** no initial value; late subscribers miss earlier values.
 - **BehaviorSubject:** has an **initial/current value**; new subscribers get the latest value immediately (perfect for state like the logged-in user).
 - **ReplaySubject(n):** replays the last n values to new subscribers.
+? Subject vs BehaviorSubject vs ReplaySubject? → A Subject is both an Observable and an emitter, with no stored value: late subscribers miss past values. A BehaviorSubject needs an initial value and gives the current value to every new subscriber (good for state such as the current user). A ReplaySubject replays the last N values.
 ! Subject = live radio; BehaviorSubject = radio that repeats the last song when you tune in; Replay = a podcast.
 
 ## switchMap vs mergeMap vs concatMap vs exhaustMap
@@ -251,6 +279,7 @@ mergeMap    runs all calls in parallel   independent saves
 concatMap   queues, one after another    ordered updates
 exhaustMap  ignores new until done       login / submit button
 ```
+? switchMap vs mergeMap vs concatMap vs exhaustMap? → All map each value to an inner Observable. switchMap cancels the previous inner one (search as you type). mergeMap runs them all in parallel. concatMap queues them one after another in order (saving in sequence). exhaustMap ignores new values while one is running (a login button clicked twice).
 ! switch = change channel, merge = all at once, concat = queue, exhaust = "busy, try later".
 
 ## Common RxJS Operators
@@ -295,6 +324,7 @@ export const routes: Routes = [
 > **Route params** identify a resource and are part of the path (`/products/42`); **query params** are optional filters after `?` (`/products?sort=price&page=2`).
 - **Example:** `/products/42?tab=reviews` → `42` is the route param (which product), `tab=reviews` is a query param (which tab).
 - Read them with `ActivatedRoute` (`paramMap`, `queryParamMap`), or bind them straight to component inputs with `withComponentInputBinding()`.
+? Route params vs query params? → Route params are part of the path and identify a resource (/users/42); query params are optional key-value state like filters and paging (?page=2).
 ! Path param = which house; query param = how you want the rooms arranged.
 
 ## Lazy Loading
@@ -306,6 +336,8 @@ export const lazyRoutes: Routes = [
 ];
 ```
 - **Eager** = in the main bundle; **lazy** = per route; **deferred** = part of a template loaded later with `@defer`.
+? How does routing work? What is lazy loading? → You define `Routes` (path to component), provide them with `provideRouter(routes)`, place `<router-outlet>` where views appear, and link with `routerLink`. Lazy loading splits a feature into its own bundle downloaded only when its route is visited: `loadComponent: () => import('./admin').then(m => m.Admin)` or `loadChildren`. It makes the first load faster.
+? How do you lazy-load a feature? → Use loadComponent or loadChildren with a dynamic import in the route; the bundler splits it into a chunk that loads on first navigation. Preloading strategies can fetch it in the background.
 ! Don't carry every suitcase; fetch one when you reach that city.
 
 ## Route Guards
@@ -315,6 +347,7 @@ export const authGuard: CanActivateFn = () =>
   inject(AuthService).isLoggedIn() ? true : inject(Router).parseUrl('/login');
 ```
 - Guards are **UX only**: the server must still check permissions.
+? What are route guards? → Functions that decide whether navigation may happen: `canActivate` (may I enter this route, e.g. logged in?), `canActivateChild`, `canDeactivate` (may I leave, e.g. unsaved changes?), `canMatch` (should this route even match). Resolvers pre-load data before the route activates.
 ! A guard is the security desk at the door.
 
 ## Resolvers
@@ -322,6 +355,7 @@ export const authGuard: CanActivateFn = () =>
 - **Example:** `{ path: 'products/:id', component: ProductDetail, resolve: { product: productResolver } }` loads product 42 before the page opens.
 - **Order:** guards run first, then resolvers, then the component is created.
 - **Trade-off:** the page waits for data (no flash of empty content) vs fetching in `ngOnInit` (page shows immediately with a loading state).
+? What is a resolver? → A function that loads data before a route activates and exposes it as route data or inputs; the navigation waits until it completes.
 ! Resolver = the waiter brings your food before you sit down.
 
 ## Router Events, ChangeDetectorRef & NgZone
@@ -346,6 +380,7 @@ export class Login {
 }
 ```
 - Angular 22 adds **Signal Forms** (`form(signalModel, rules)`) for signal-based apps.
+? Template-driven vs reactive forms? → Template-driven forms are built in the HTML with `ngModel`: quick for simple forms. Reactive forms are built in the class with `FormGroup`, `FormControl` and `FormBuilder`: explicit, typed, easy to test and better for dynamic or complex validation. Most real apps use reactive forms.
 ! Template-driven = fill the form on paper; reactive = build the form in code.
 
 ## FormControl, FormGroup, FormArray & FormBuilder
@@ -364,6 +399,7 @@ export class Login {
 > **ControlValueAccessor** is the interface that lets a **custom component** (star rating, date picker) work with Angular forms like a normal input.
 - **Example:** `<app-star-rating formControlName="rating" />` behaves like a normal input inside a reactive form.
 - Implement `writeValue`, `registerOnChange`, `registerOnTouched`, `setDisabledState`, and provide `NG_VALUE_ACCESSOR`.
+? What is ControlValueAccessor? → An interface that bridges a custom component and Angular forms: writeValue, registerOnChange, registerOnTouched and setDisabledState, registered with NG_VALUE_ACCESSOR.
 ! It's the adapter plug that fits your custom component into the forms socket.
 
 ### HTTP
@@ -380,6 +416,8 @@ export class ProductApi {
 ```
 - Setup: `provideHttpClient()` in `app.config.ts`. The request is sent only when someone **subscribes** (or the `async` pipe does).
 - Handle errors with `catchError`; retry with `retry(2)`.
+? What is HttpClient? What is an interceptor? → HttpClient makes HTTP calls and returns Observables: `this.http.get<User[]>('/api/users')`. An interceptor sits in the middle of every request and response: add the JWT header, show a loader, handle 401 errors globally, retry. Register it with `provideHttpClient(withInterceptors([authInterceptor]))`.
+? Do you need to unsubscribe from HttpClient calls? → They complete after one response, so there is no leak, but unsubscribing (or switchMap) cancels in-flight requests you no longer need.
 ! No subscribe, no request: the order isn't placed until you pay.
 
 ## HTTP Interceptors
@@ -390,6 +428,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) =>
 // provideHttpClient(withInterceptors([authInterceptor]))
 ```
 - Requests are **immutable**, so you `clone()` them to change headers.
+? What is an HTTP interceptor? → A function (or class) in the request pipeline that can modify requests and responses: attach auth headers, handle errors globally, show loaders, cache or log.
 ! An interceptor is airport security: every bag passes through it.
 
 ### Lifecycle, Change Detection & Performance
@@ -407,6 +446,8 @@ ngOnDestroy          cleanup: unsubscribe, clear timers
 ```
 - **constructor vs ngOnInit:** constructor is for DI; inputs aren't set yet, so load data in `ngOnInit`.
 - `ngOnChanges` vs an input setter: both react to input changes; `ngOnChanges` sees all changes at once with previous values.
+? Which lifecycle hooks do you know? Constructor vs ngOnInit? → `ngOnChanges` (an input changed), `ngOnInit` (once, after the first inputs are set), `ngDoCheck`, `ngAfterContentInit` and `ngAfterViewInit` (projected content and the view are ready), `ngOnDestroy` (cleanup). The constructor is for injecting dependencies; inputs are not set yet. Put initialisation logic, like loading data, in `ngOnInit`.
+? List the lifecycle hooks in order. → ngOnChanges, ngOnInit, ngDoCheck, ngAfterContentInit, ngAfterContentChecked, ngAfterViewInit, ngAfterViewChecked, ngOnDestroy (after the constructor).
 ! Born (constructor) → gets info (OnChanges) → starts work (OnInit) → shows up (AfterViewInit) → leaves (OnDestroy).
 
 ## Change Detection
@@ -415,6 +456,8 @@ ngOnDestroy          cleanup: unsubscribe, clear timers
 - **Default (Eager):** checks every component on every event. **OnPush** (default in Angular 22): checks a component only when an **input reference** changes, an **event** fires inside it, a **signal** it reads changes, or the `async` pipe emits.
 - **Zone.js vs zoneless:** zone.js triggered checks after every async event; modern Angular is **zoneless**, driven by signals and events (faster, smaller).
 - Trap: mutating an array/object (`list.push(x)`) isn't seen by OnPush; create a new reference (`list = [...list, x]`).
+? What is change detection? What does OnPush do? → Change detection checks components and updates the DOM when data changes. Classically zone.js triggered it after every event, timer or HTTP call. With `ChangeDetectionStrategy.OnPush`, a component is checked only when an input reference changes, an event fires inside it, an `async` pipe or signal it reads updates, or you mark it. It makes apps faster; newer Angular versions are zoneless and signal-driven.
+? How does Angular change detection work? → Angular walks the component tree from the root, re-evaluates template bindings and updates changed DOM. Runs are scheduled by zone.js after async events in older apps, or by signals, events and markForCheck in zoneless apps.
 ! Default = checking every room every minute; OnPush = only rooms with a bell rung.
 
 ## @defer (Deferrable Views)
@@ -1012,3 +1055,113 @@ customElements.define('user-card', el);       // now usable as <user-card name="
 - **localStorage vs sessionStorage vs cookie:** persistent vs per-tab vs sent to the server with every request.
 - **forkJoin vs zip vs combineLatest:** all complete, pair by index, latest of each.
 - **HttpParams:** immutable; `set()` returns a new object.
+
+### Interview Follow-ups
+
+## Follow-ups: Angular
+? What is a SPA? → A Single-Page Application loads one HTML page once; after that the framework swaps views in the browser and fetches only data (JSON) from the server. Navigation feels instant because the page never fully reloads.
+? How do you avoid memory leaks from subscriptions? → Use the `async` pipe in templates (it subscribes and unsubscribes for you), `takeUntilDestroyed()`, `toSignal()`, or unsubscribe in `ngOnDestroy`. HttpClient calls complete by themselves, but intervals, Subjects and form value changes do not.
+? What is content projection? → Passing HTML from the parent into a child's template with `<ng-content>`, like a card component that shows whatever is placed between its tags. `select` allows several named slots.
+? AOT vs JIT compilation? → JIT compiles templates in the browser at runtime. AOT (Ahead-of-Time, the default) compiles them at build time: smaller bundles, faster start-up, and template errors found during the build.
+? Why use track in @for (trackBy)? → It gives each item a stable identity (`@for (u of users; track u.id)`), so when the list changes Angular updates only the changed rows instead of re-creating every DOM element.
+? What is ViewEncapsulation? → How a component's styles are scoped. `Emulated` (default) adds unique attributes so styles affect only that component; `ShadowDom` uses the browser's Shadow DOM; `None` makes styles global.
+
+## Follow-ups: Angular Architecture & How It Works
+? What is AOT and why is it the default? → Ahead-of-Time compilation converts templates to JavaScript at build time, giving faster startup, smaller bundles without the compiler, earlier template errors and better security.
+? What is Ivy? → Angular's compiler and rendering engine since v9. It compiles each component into efficient instructions independently, enabling tree shaking, smaller bundles and faster builds.
+? How is a standalone app bootstrapped? → `bootstrapApplication(RootComponent, { providers: [...] })` in main.ts, with provide functions such as provideRouter and provideHttpClient instead of a root NgModule.
+? What does view encapsulation do? → It scopes component styles: Emulated (default) rewrites selectors with unique attributes, ShadowDom uses a real shadow root, None makes styles global.
+
+## Follow-ups: NgModules vs Standalone Components
+? What is an NgModule and what are its main properties? → A class decorated with @NgModule that defines a compilation context: declarations (its components, directives, pipes), imports (modules it depends on), exports (what it shares), providers (services) and bootstrap (the root component).
+? What is the forRoot/forChild pattern? → forRoot registers a module's providers once at the app root (singletons such as the router service); forChild configures the module for feature modules without re-providing those singletons.
+
+## Follow-ups: Templates & Data Binding
+? Property binding vs attribute binding? → Property binding sets a DOM property (`[value]`, `[disabled]`); attribute binding (`[attr.x]`) sets an HTML attribute, needed for attributes with no property such as aria-* and colspan.
+? How does two-way binding work? → `[(x)]` is sugar for `[x]="v"` plus `(xChange)="v = $event"`. ngModel implements it for form controls, and model() creates it for your own components.
+? Why avoid calling methods in templates? → They run on every change detection check of that view; expensive methods slow the app. Use computed signals or pure pipes, which recalculate only when inputs change.
+? What is `@let`? → Template syntax to declare a read-only variable from an expression, for example `@let user = user$ | async;`, reused in the rest of the template.
+
+## Follow-ups: Directives & Control Flow
+? Why is `track` required in `@for`? → It identifies items so Angular can reuse and move existing DOM nodes instead of destroying and recreating them, which keeps performance and DOM state (focus, inputs) intact.
+? What is `@defer`? → A template block that lazy-loads its dependencies into a separate chunk and renders them on a trigger such as idle, viewport or interaction, with placeholder, loading and error states.
+? What does the `*` in `*ngIf` mean? → It is microsyntax for wrapping the host element in an ng-template that the directive renders conditionally.
+? Are *ngIf and *ngFor still recommended? → No. They are deprecated since v20 in favour of the built-in @if, @for and @switch, which need no imports and perform better.
+? How do you create multiple content slots? → Use several ng-content elements with select attributes (CSS selectors such as attributes or element names).
+? `@HostBinding` vs the `host` property? → Both bind to the host element; the style guide prefers the `host` metadata object because it is declarative, type-checked and works well with signals.
+
+## Follow-ups: Component Communication
+? `input()` vs `@Input()`? → input() returns a read-only signal, works with computed and effect, and supports required and transforms without ngOnChanges. @Input is the decorator form that sets a property and needs ngOnChanges or setters to react.
+? What is EventEmitter? → An Angular class extending RxJS Subject used with @Output to emit events. In new code use output(); in services use Subject or signals.
+? When are @ViewChild results available? → In ngAfterViewInit (or ngOnInit with static: true when the element is not inside control flow). Signal queries are always current.
+? What does `model()` do? → Creates a writable signal input with an implicit change output, enabling `[(prop)]` two-way binding.
+
+## Follow-ups: Services & Dependency Injection
+? What does `providedIn: 'root'` do? → Registers the service in the root environment injector as an application-wide singleton and makes it tree-shakable.
+? `inject()` vs constructor injection? → Both resolve dependencies. inject() works in field initialisers and functions (guards, interceptors, factories), plays well with inheritance, and is the modern default; it must run in an injection context.
+? What is an InjectionToken for? → Providing values that are not classes, such as configuration objects or functions, with type safety, since interfaces do not exist at runtime.
+? useClass vs useValue vs useFactory vs useExisting? → useClass instantiates a class, useValue supplies a constant, useFactory computes the value with a function, useExisting aliases another token to the same instance.
+
+## Follow-ups: Routing & Navigation
+? Why does my detail page not update when the id changes? → The router reuses the component instance for the same route, so reading the snapshot once is stale. Subscribe to paramMap, use toSignal, or bind the param as an input.
+? What guards exist? → CanActivate, CanActivateChild, CanDeactivate, CanMatch (and deprecated CanLoad), written as functions or classes, returning boolean, UrlTree/RedirectCommand, or async versions.
+? CanActivate vs CanMatch? → CanActivate runs after the route matched and blocks activation; CanMatch decides whether the route matches at all, so the router can try other routes and the lazy chunk is not loaded.
+? Path vs hash location strategy? → Path uses clean URLs via the History API and needs a server fallback to index.html; hash uses #-based URLs that never hit the server.
+
+## Follow-ups: Forms
+? `setValue` vs `patchValue`? → setValue requires a value for every control and throws otherwise; patchValue updates only the controls provided.
+? `value` vs `getRawValue()`? → value omits disabled controls; getRawValue includes them.
+? How do you write a custom validator? → A function returning ValidatorFn: it receives an AbstractControl and returns null when valid or an errors object such as `{ mismatch: true }`. Apply it at control or group level.
+? How do async validators work? → They return an Observable or Promise of errors or null, run after sync validators pass, put the control in PENDING state, and should debounce to limit server calls.
+? What is a FormArray used for? → A dynamic list of controls or groups, such as multiple phone numbers or order lines, that can be added or removed at runtime.
+
+## Follow-ups: Pipes
+? What is a pipe? → A template function that transforms a value for display, such as date, currency or a custom truncate, written with the | operator.
+? Pure vs impure pipe? → A pure pipe re-executes only when its input reference or primitive value changes; an impure pipe runs on every change detection cycle. Pipes are pure by default.
+? Why does my pure pipe not update after `array.push()`? → The array reference did not change, so Angular skips the pure pipe. Create a new array (`[...items, x]`) or use signals.
+? What does the async pipe do? → Subscribes to an Observable or Promise, renders the latest value, triggers change detection on emissions, and unsubscribes on destroy.
+? How do you create a custom pipe? → A class decorated with @Pipe({ name }) implementing PipeTransform.transform(value, ...args), imported into the components that use it.
+
+## Follow-ups: HttpClient & Interceptors
+? Why must you clone the request in an interceptor? → HttpRequest objects are immutable so they can be retried and shared safely; clone({ setHeaders }) creates a modified copy.
+? In what order do interceptors run? → In the order listed for the outgoing request and in reverse order for the incoming response.
+? What does status 0 mean in HttpErrorResponse? → The request never got a valid response: network failure, CORS rejection, or the request was aborted.
+? What is httpResource? → A signal-based API that fetches data reactively from signals it reads and exposes value, loading and error state as signals, cancelling superseded requests.
+? How do you implement token refresh on 401? → In an interceptor, catch 401, call the refresh endpoint once (share it among concurrent requests), then retry the original request with the new token; on refresh failure, log out.
+
+## Follow-ups: RxJS Fundamentals
+? Cold vs hot observable? → A cold observable creates its producer for each subscriber (each HTTP subscription sends a request); a hot observable shares one producer among subscribers (events, Subjects).
+? What does shareReplay do? → Multicasts a source to all subscribers and replays the last N values to late subscribers, commonly used to cache an HTTP response.
+
+## Follow-ups: RxJS Operators
+? Which operator for a search box and why? → debounceTime and distinctUntilChanged to limit requests, then switchMap so outdated requests are cancelled and only the latest results show.
+? combineLatest vs forkJoin? → combineLatest emits every time any source emits once all have emitted (live combinations); forkJoin emits once when all sources complete (parallel one-shot requests).
+? Why did my stream stop after an HTTP error? → An error terminates the observable. Put catchError inside the inner switchMap observable so the outer stream continues.
+? debounceTime vs throttleTime? → debounceTime waits for silence before emitting the last value; throttleTime emits the first value and ignores others during the window.
+? What is tap for? → Side effects such as logging or setting a loading flag without changing the emitted values.
+? How do you make several HTTP calls in parallel and wait for all? → forkJoin with an array or object of the request observables.
+
+## Follow-ups: Signals
+? What is linkedSignal? → A writable signal derived from a source that resets to a computed value whenever the source changes, while still allowing local overrides.
+
+## Follow-ups: Change Detection & Zoneless
+? What is OnPush? → A strategy where a component is checked only when marked dirty: new input references, events in its template, signals it reads, or markForCheck. In Angular 22 it is the default; the always-check strategy is now called Eager.
+? markForCheck vs detectChanges? → markForCheck flags the view and ancestors for the next CD run; detectChanges runs CD immediately on this view and its children.
+? What is ExpressionChangedAfterItHasBeenCheckedError? → A dev-mode error raised when a binding's value changes during the verification pass, usually because state was modified in a lifecycle hook after the view was checked.
+? What is zone.js and why go zoneless? → zone.js patches async APIs to trigger app-wide change detection after every task. Zoneless removes that overhead and bundle size, giving precise updates driven by signals and making debugging easier.
+? What does runOutsideAngular do? → Runs code without zone.js triggering change detection, for frequent events such as scroll or animation frames; zone.run re-enters when the view must update.
+
+## Follow-ups: Lifecycle Hooks
+? Constructor vs ngOnInit? → The constructor is for dependency injection and runs before inputs are set; ngOnInit runs once after the first input binding and is where initialisation logic belongs.
+? When is ngOnChanges called? → Before ngOnInit and whenever a decorator-based input's reference changes, with a SimpleChanges map; it is not called for signal inputs.
+? AfterContent vs AfterView? → AfterContent hooks fire when projected content (ng-content) and content queries are ready; AfterView hooks fire when the component's own view and view queries are ready.
+? Where do you clean up subscriptions? → ngOnDestroy, or better DestroyRef.onDestroy and takeUntilDestroyed; async pipe and toSignal clean up automatically.
+? What is afterNextRender used for? → Running browser-only DOM code once after rendering, such as initialising a chart library, which is also SSR-safe because it never runs on the server.
+
+## Follow-ups: Performance, SSR & Hydration
+? What is SSR and why use it? → Rendering the app's HTML on the server so users and crawlers get content immediately: better SEO, link previews and LCP. The client then hydrates it.
+? What is hydration? → The process where the client-side app attaches to server-rendered DOM, reusing nodes and adding event listeners instead of re-rendering from scratch.
+? What is incremental hydration? → Server-rendered @defer blocks stay as static HTML and hydrate only when a trigger fires (viewport, interaction), reducing the JavaScript run up front. It is on by default with provideClientHydration in v22.
+? SSR vs SSG (prerendering)? → SSR renders on each request (dynamic, personalised data); prerendering renders at build time into static files (fast, cacheable, for content that changes rarely).
+? What breaks when code runs on the server? → Browser-only APIs such as window, document and localStorage. Use afterNextRender, isPlatformBrowser or injected abstractions.
+? What does NgOptimizedImage enforce? → Explicit dimensions, lazy loading by default, priority for the LCP image, responsive srcset generation and warnings for common image performance mistakes.

@@ -7,6 +7,11 @@
 - **Example:** `javac Hello.java` makes `Hello.class` (bytecode); the same file runs with `java Hello` on Windows, Linux or Mac.
 - **Key features:** object-oriented, platform independent, automatic memory management (garbage collection), strongly typed, multithreaded, huge standard library.
 - **Used for:** backend services (Spring Boot), Android, big data (Kafka, Spark), enterprise systems.
+? Why is Java platform independent? → `javac` compiles source code into bytecode (.class files), not machine code. Each operating system has its own JVM that runs the same bytecode: "write once, run anywhere".
+? What are the main Java 8 features? → Lambdas, functional interfaces, the Stream API, Optional, default and static interface methods, method references, and the new date and time API (`LocalDate`, `LocalDateTime`). Later versions added `var` (10), records (16), sealed classes and pattern matching for switch (17 to 21), and virtual threads (21).
+? Is Java compiled or interpreted? → Both. Source is compiled to bytecode. The JVM interprets bytecode at first and the JIT compiles hot paths to native code at runtime.
+? How do you handle money in Java? → `BigDecimal` constructed from a `String`, with an explicit `RoundingMode`, or store minor units (cents) in a `long`. Never `double`.
+? What Java version does your project use and why? → Answer honestly. Typical: Java 17 or 21 for Spring Boot 3, chosen because they are LTS releases with long vendor support.
 ! Java = bytecode + JVM. The JVM is the "translator" installed on each OS.
 
 ## JDK vs JRE vs JVM
@@ -18,6 +23,7 @@ JVM  = executes bytecode, JIT, GC      (engine)
 ```
 - **Example:** a developer installs the JDK to compile code; a server only needs a runtime (since Java 11 you ship a JDK or a custom runtime built with `jlink`).
 - **JIT compiler** inside the JVM turns frequently used bytecode into native machine code for speed.
+? JDK vs JRE vs JVM? → The JVM runs bytecode and makes Java platform independent. The JRE is the JVM plus the core libraries, enough to run Java programs. The JDK is the JRE plus development tools (javac, jar, debugger), needed to write and compile Java.
 ! Russian dolls: JDK contains JRE contains JVM.
 
 ## Primitive Data Types
@@ -49,6 +55,8 @@ s1 == s2;          // false: two different objects
 s1.equals(s2);     // true: same characters
 ```
 - If you override `equals`, also override `hashCode` (see the contract card).
+? == vs equals()? → `==` compares references (are these the same object?) for objects, and values for primitives. `equals()` compares content when the class overrides it, as String does. `new String("a") == new String("a")` is false; `.equals` is true.
+? What if you override `equals` but not `hashCode`? → Equal objects may get different hash codes, land in different buckets, and a HashSet can then contain "duplicates" or a HashMap `get` can miss.
 ! `==` asks "same object?"; `equals` asks "same meaning?".
 
 ## static Keyword
@@ -62,6 +70,7 @@ s1.equals(s2);     // true: same characters
 > **final** prevents change (variable can't be reassigned, method can't be overridden, class can't be extended); **finally** is a block that always runs after `try`; **finalize** was a garbage-collection callback (deprecated, don't use).
 - **Examples:** `final int MAX = 10;` · `final class String` · `try { ... } finally { file.close(); }`.
 - `finally` runs even after `return`; it is skipped only by `System.exit()` or a JVM crash.
+? final vs finally vs finalize? → `final` makes a variable constant, a method non-overridable, or a class non-extendable. `finally` is the block after try/catch that always runs (for cleanup). `finalize()` was a method the GC called before collecting an object; it is deprecated, so use try-with-resources instead.
 ! Three words that sound alike: final = lock, finally = cleanup, finalize = dead.
 
 ## String Immutability & String Pool
@@ -73,6 +82,7 @@ String c = new String("java");   // new object outside the pool: a == c is false
 a.toUpperCase();                 // returns "JAVA"; a is still "java"
 ```
 - **Why immutable:** safe to share between threads, safe as `HashMap` keys (hash cached), secure (file paths, URLs can't be altered), enables the pool.
+? Why is String immutable? → For the String pool (literals are shared, so one change would affect everyone), security (file paths, URLs and class names cannot be altered after checks), thread safety, and cached hash codes, which makes Strings fast HashMap keys.
 ! Strings are like printed text: to "change" it, you print a new page.
 
 ## String vs StringBuilder vs StringBuffer
@@ -83,6 +93,7 @@ for (int i = 0; i < 3; i++) sb.append(i).append(',');
 sb.toString();     // "0,1,2,"  (one object, not 6 new Strings)
 ```
 - **Rule:** concatenating in a loop → `StringBuilder`; shared across threads → `StringBuffer` (rare); otherwise `String`.
+? String vs StringBuilder vs StringBuffer? → String is immutable: every change creates a new object. StringBuilder is mutable and fast but not thread-safe: use it for building strings in loops. StringBuffer is mutable and synchronized (thread-safe but slower, legacy).
 ! Builder = build fast alone; Buffer = buffered (safe) for many threads.
 
 ## Pass-by-Value
@@ -92,6 +103,7 @@ static void rename(StringBuilder s) { s.append("!"); s = new StringBuilder("new"
 StringBuilder name = new StringBuilder("Ann");
 rename(name);      // name is now "Ann!" (field changed), not "new"
 ```
+? Is Java pass-by-value or pass-by-reference? → Always pass-by-value. For objects, the value passed is a copy of the reference, so a method can change the object's fields but cannot make the caller's variable point to a new object.
 ! You give the method a photocopy of the address, not the house.
 
 ## Type Casting
@@ -115,6 +127,7 @@ int sum = Integer.MAX_VALUE + 1;   // -2147483648 (silent overflow)
 > A **class** is a blueprint that defines fields (state) and methods (behaviour); an **object** is a real instance created from it with `new`.
 - **Example:** class `Car` (blueprint: color, speed, `drive()`); objects `myCar` and `yourCar` are two actual cars with their own colors.
 - A **constructor** initialises a new object: same name as the class, no return type. If you write none, Java adds a default no-arg constructor.
+? Where are objects, references and primitives stored? → Objects and arrays on the heap. Local primitives and local references in the thread's stack frame. Fields live inside their object on the heap. Static fields live with the class data on the heap.
 ! Class = cookie cutter; object = cookie.
 
 ## Encapsulation
@@ -137,6 +150,7 @@ class Account {
 - **Example:** `class Dog extends Animal` — a Dog **is an** Animal and inherits `eat()`, adding `bark()`.
 - Java supports **single** class inheritance (one parent) but a class can implement **many interfaces**.
 - `super` calls the parent's constructor or methods.
+? Why does Java not support multiple inheritance of classes? → To avoid the diamond problem: two parents with the same method would make it unclear which one to inherit. Java allows multiple interfaces; if two default methods clash, the class must override and choose.
 ! Child inherits parent's traits, then adds its own.
 
 ## Polymorphism
@@ -157,6 +171,8 @@ a.sound();        // Meow: same call, different behaviour
 > **Abstraction** means showing only **what** an object does and hiding **how** it does it, using **abstract classes** and **interfaces**.
 - **Example:** you call `payment.pay(500)`; whether it's UPI, card or wallet is hidden behind the `Payment` interface.
 - **Encapsulation vs abstraction:** encapsulation hides **data**; abstraction hides **implementation complexity**.
+? Can an abstract class have a constructor? → Yes. It runs when a subclass is created, usually to initialise shared fields. You still cannot instantiate the abstract class directly.
+? Can a constructor be `final`, `static` or `abstract`? → No. Constructors are not inherited, so `final` and `abstract` make no sense, and they always work on an instance, so not `static`.
 ! Driving a car: you use the steering wheel, not the engine internals.
 
 ## Overloading vs Overriding
@@ -171,6 +187,7 @@ class Dog extends Animal {
 }
 ```
 - Overriding rules: same parameters, same or narrower return type, same or wider access; can't override `static`, `final` or `private` methods.
+? Method overloading vs overriding? → Overloading: same method name, different parameter list, in the same class, decided at compile time. Overriding: a subclass redefines a parent method with the same signature, decided at runtime by the actual object type. Overriding cannot reduce visibility or throw broader checked exceptions.
 ! Overload = same name, different inputs. Override = same method, new behaviour in the child.
 
 ## this vs super
@@ -191,6 +208,7 @@ methods         abstract + concrete abstract, default, static
 relationship    "is-a"              "can-do"
 ```
 - **Example:** `abstract class Vehicle` (shared engine code) vs `interface Flyable` (any class that can fly: Bird, Plane).
+? Abstract class vs interface? → An abstract class can have state (fields), constructors, and both abstract and concrete methods, and a class extends only one. An interface defines a contract; since Java 8 it can have default and static methods, but no instance state, and a class can implement many. Use an interface for a capability ("can be compared"), an abstract class for a shared base with common code.
 ! Abstract class = half-built house; interface = a job description.
 
 ## Multiple Inheritance & Diamond Problem
@@ -209,6 +227,7 @@ class Car {
   void start() { engine.start(); }        // delegate
 }
 ```
+? Composition vs inheritance? → Inheritance is IS-A and couples you to the parent's implementation. Composition is HAS-A: hold a reference and delegate. It is more flexible and easier to test, so prefer it unless there is a true IS-A relationship.
 ! Build with Lego pieces (composition) instead of carving one giant statue (inheritance).
 
 ## Access Modifiers
@@ -242,6 +261,8 @@ p.x();              // 1   (accessor, not getX())
 p.toString();       // "Point[x=1, y=2]"
 ```
 - **Use for:** DTOs, API responses, value objects. **Not** for JPA entities (need mutability and a no-arg constructor).
+? What is a record and when would you not use one? → An immutable, transparent data carrier with generated constructor, accessors, equals, hashCode and toString. Not for JPA entities (they need a no-arg constructor, mutability and proxies) or classes needing inheritance.
+? Can a record have extra methods or fields? → Methods and static fields, yes. Extra instance fields, no: the state is exactly the components.
 ! Record = a sealed envelope of data: written once, read many times.
 
 ## Sealed Classes & Pattern Matching
@@ -269,6 +290,7 @@ double area(Shape s) {
 - **Example:** `LocalDate d = LocalDate.of(2026, 1, 1); d.plusDays(1);` returns a **new** date; `d` is still Jan 1.
 - **How:** make the class `final`, fields `private final`, no setters, set everything in the constructor, and return **copies** of mutable fields (`List.copyOf(list)`). Or simply use a `record`.
 - **Why:** thread-safe without locks, safe as map keys, easy to cache.
+? How do you make a class immutable? → Make the class `final`, all fields `private final`, set them only in the constructor, add no setters, and return copies of mutable fields (lists, dates). Or use a `record`.
 ! Immutable = carved in stone: to change it, carve a new stone.
 
 ## equals() & hashCode() Contract
@@ -283,6 +305,7 @@ final class Point {
 }
 new HashSet<>(List.of(new Point(1, 2))).contains(new Point(1, 2));   // true
 ```
+? What is the equals and hashCode contract? → If two objects are equal by `equals()`, they must have the same `hashCode()`. If you override one, override both, or HashMap and HashSet will look in the wrong bucket and fail to find equal keys.
 ! hashCode finds the drawer; equals finds the file in the drawer.
 
 ## Annotations
@@ -293,6 +316,7 @@ new HashSet<>(List.of(new Point(1, 2))).contains(new Point(1, 2));   // true
 for (Method m : cls.getDeclaredMethods()) if (m.isAnnotationPresent(Audit.class)) { /* read via reflection */ }
 ```
 - Built-ins: `@Override`, `@Deprecated`, `@FunctionalInterface`, `@SuppressWarnings`. Frameworks (Spring, JPA) read annotations at runtime through **reflection**; **retention** SOURCE/CLASS/RUNTIME decides when they exist.
+? How would you create a custom annotation that logs method time? → Define `@Timed` with RUNTIME retention and METHOD target, then use an aspect (Spring AOP `@Around`) or a proxy that checks for the annotation and measures time around `proceed()`.
 ! Annotations are metadata; something else acts on them.
 
 ### Exceptions
@@ -320,6 +344,7 @@ Throwable
    └─ RuntimeException   unchecked
 ```
 - **Rule of thumb:** recoverable external problem → checked; caller's mistake → unchecked.
+? Checked vs unchecked exceptions? → Checked exceptions (`IOException`, `SQLException`) are checked at compile time: you must catch or declare them with `throws`. Unchecked exceptions are subclasses of `RuntimeException` (`NullPointerException`, `IllegalArgumentException`) and usually mean programming errors. Errors like `OutOfMemoryError` are not meant to be caught.
 ! Checked = the compiler checks your homework; unchecked = you find out in production.
 
 ## throw vs throws
@@ -329,6 +354,8 @@ void withdraw(double amt) throws InsufficientFundsException {   // declare
   if (amt > balance) throw new InsufficientFundsException("Low balance");   // raise
 }
 ```
+? throw vs throws? → `throw` actually throws an exception object inside a method: `throw new IllegalArgumentException("bad id")`. `throws` in a method signature declares which checked exceptions the method may pass to its caller.
+? Can an overriding method throw a broader checked exception? → No. It can throw the same, narrower, fewer, or unchecked exceptions only.
 ! throw = throwing the ball; throws = the warning sign "balls may fly".
 
 ## try-with-resources
@@ -339,6 +366,7 @@ try (BufferedReader br = new BufferedReader(new FileReader("data.txt"))) {
 }   // br.close() is called automatically
 ```
 - **vs finally:** shorter, no forgotten `close()`, and a failure in `close()` doesn't hide the real exception (it is added as "suppressed").
+? What is try-with-resources? → `try (var in = new FileInputStream(f)) { ... }` closes any `AutoCloseable` resource automatically at the end, even on an exception, replacing manual `finally` blocks.
 ! The door closes itself behind you.
 
 ## Custom Exception
@@ -368,6 +396,7 @@ Map    key -> value pairs           HashMap, LinkedHashMap, TreeMap
 > **ArrayList** is backed by a **resizable array**: fast random access `get(i)` O(1), slow inserts/deletes in the middle O(n). **LinkedList** is a **doubly linked list**: fast insert/remove at the ends O(1), slow access by index O(n).
 - **Example:** list of products shown on a page → ArrayList. Frequent add/remove at both ends → `ArrayDeque` (better than LinkedList in practice).
 - ArrayList grows by ~50% when full.
+? ArrayList vs LinkedList? → ArrayList is backed by a resizable array: fast random access `get(i)` in O(1), slow inserts in the middle. LinkedList is a doubly linked list: O(1) insert and remove at the ends, but O(n) access by index. Use ArrayList by default.
 ! ArrayList = numbered seats in a cinema; LinkedList = a treasure hunt where each clue points to the next.
 
 ## How HashMap Works Internally
@@ -377,6 +406,7 @@ Map    key -> value pairs           HashMap, LinkedHashMap, TreeMap
 - **Collision:** two keys in one bucket are chained in a linked list; from Java 8, a bucket with **8+** entries becomes a **red-black tree** (O(log n)).
 - **Resize:** default capacity 16, **load factor 0.75**: when 12 entries are exceeded, capacity doubles and entries are rehashed.
 - Allows **one null key** and many null values; not thread-safe; no order guaranteed.
+? How does HashMap work internally? → An array of buckets. `put` computes `hashCode()`, picks a bucket with `(n - 1) & hash`, and stores the entry; on a collision entries chain in a list, which becomes a red-black tree past 8. `get` finds the bucket the same way and uses `equals()` to find the key. It resizes (doubles) at 75% full. Average O(1).
 ! Post office: hashCode picks the PO box, equals picks the right letter in it.
 
 ## HashMap vs LinkedHashMap vs TreeMap
@@ -395,6 +425,7 @@ new LinkedHashSet<>(List.of(3, 1, 3, 2));   // [3, 1, 2]  duplicates removed, or
 new TreeSet<>(List.of(3, 1, 3, 2));         // [1, 2, 3]  sorted
 ```
 - A `HashSet` is internally a `HashMap` whose keys are the elements.
+? `HashSet` vs `TreeSet` vs `LinkedHashSet`? → HashSet: O(1), no order. LinkedHashSet: O(1), insertion order. TreeSet: O(log n), sorted order.
 ! Need uniqueness? Set. Need order too? Linked. Need sorting? Tree.
 
 ## Comparable vs Comparator
@@ -407,6 +438,7 @@ List<Emp> list = new ArrayList<>(List.of(new Emp("Ravi", 50), new Emp("Ann", 70)
 Collections.sort(list);                                        // by name: Ann, Ravi
 list.sort(Comparator.comparingDouble(Emp::salary).reversed()); // by salary desc
 ```
+? Comparable vs Comparator? → Comparable is implemented by the class itself (`compareTo`) and gives one natural order, like String alphabetically. Comparator is a separate object (`compare`) for any number of custom orders: `Comparator.comparing(Employee::salary).reversed()`.
 ! Comparable = "how I sort myself"; Comparator = "how you want to sort me today".
 
 ## Iterator & Fail-Fast vs Fail-Safe
@@ -416,6 +448,7 @@ List<Integer> nums = new ArrayList<>(List.of(1, 2, 3, 4));
 // for (Integer n : nums) if (n % 2 == 0) nums.remove(n);  -> ConcurrentModificationException
 nums.removeIf(n -> n % 2 == 0);       // safe -> [1, 3]
 ```
+? Fail-fast vs fail-safe iterators? → Fail-fast iterators (ArrayList, HashMap) throw `ConcurrentModificationException` if the collection is changed during iteration, except through the iterator's own `remove`. Fail-safe ones (ConcurrentHashMap, CopyOnWriteArrayList) work on a snapshot or concurrent view and do not throw.
 ! Don't rearrange the bookshelf while someone is counting the books.
 
 ## ConcurrentHashMap
@@ -423,6 +456,8 @@ nums.removeIf(n -> n % 2 == 0);       // safe -> [1, 3]
 - **Example:** many threads counting page views: `views.merge(page, 1, Integer::sum)` is safe without locking the whole map.
 - **vs `Collections.synchronizedMap` / `Hashtable`:** those lock the entire map for every operation, so threads queue up. ConcurrentHashMap scales much better.
 - Atomic helpers: `putIfAbsent`, `computeIfAbsent`, `merge`. Doesn't allow `null` keys or values.
+? HashMap vs Hashtable vs ConcurrentHashMap? → HashMap is not thread-safe and allows one null key. Hashtable is legacy, synchronized on every method (slow) and allows no nulls. ConcurrentHashMap is thread-safe with fine-grained locking (CAS and per-bin locks), allows no nulls, and is the one to use with threads.
+? Why does ConcurrentHashMap not allow null? → In a concurrent map you cannot tell "key maps to null" from "key absent" without a separate, racy `containsKey` call. Banning null removes the ambiguity.
 ! Synchronized map = one checkout counter for the whole store; ConcurrentHashMap = many counters.
 
 ## Generics
@@ -436,12 +471,15 @@ String first = names.get(0);   // no cast needed
 static <T> T firstOf(List<T> list) { return list.get(0); }   // generic method
 ```
 - **Wildcards:** `List<? extends Number>` (read numbers), `List<? super Integer>` (add integers). Rule **PECS**: Producer Extends, Consumer Super.
+? Why can you not create a generic array? → Arrays check element types at runtime, but erased generics have no runtime type, so the array could not enforce type safety.
+? Can you use primitives with generics? → No. Type arguments must be reference types, so use wrappers (`List<Integer>`) or specialised streams like `IntStream`. Project Valhalla aims to change this in future.
 ! Generics = labelled boxes: a box marked "Books" only accepts books.
 
 ## Type Erasure
 > **Type erasure** means generic type information exists only at **compile time**; at runtime `List<String>` and `List<Integer>` are both just `List`.
 - **Example:** `new ArrayList<String>().getClass() == new ArrayList<Integer>().getClass()` is `true`: at runtime both are just `ArrayList`.
 - **Consequences:** you can't do `new T()`, `List<int>` (use `Integer`), or `instanceof List<String>`.
+? What is type erasure? → The compiler removes generic type information after checking it, replacing type parameters with their bounds or Object and inserting casts. At runtime `List<String>` and `List<Integer>` are the same class.
 ! Generic labels are removed before shipping: the JVM only sees plain boxes.
 
 ## Generics: Wildcards & Variance
@@ -554,6 +592,7 @@ d.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));      // "16-10-2026"
 > A **process** is a running program with its **own memory**; a **thread** is a lightweight unit of execution **inside** a process that **shares** the process's memory with other threads.
 - **Example:** Chrome is a process; each tab's tasks run in threads.
 - Threads are cheaper to create and communicate faster, but shared memory needs **synchronization**.
+? Process vs thread? → A process is a running program with its own memory. A thread is a lightweight unit of execution inside a process; threads share the process's heap, which makes them fast to create but needs synchronization.
 ! Process = a house; threads = people in the house sharing the kitchen.
 
 ## Creating Threads
@@ -566,6 +605,7 @@ t.start();         // starts a NEW thread
 ```
 - Prefer `Runnable`/`Callable` over extending `Thread`: keeps your class free to extend something else.
 - **Lifecycle:** NEW → RUNNABLE → (BLOCKED / WAITING / TIMED_WAITING) → TERMINATED.
+? How do you create a thread? → Extend `Thread` and override `run()`, or better, implement `Runnable` (or `Callable` to return a value) and give it to a thread or an `ExecutorService`. In practice, use an executor: `Executors.newFixedThreadPool(4).submit(task)`. Java 21 adds virtual threads: `Executors.newVirtualThreadPerTaskExecutor()`.
 ! `start()` hires a new worker; `run()` does the job yourself.
 
 ## synchronized
@@ -577,12 +617,15 @@ class Counter {
 }
 ```
 - A **race condition** is when the result depends on thread timing (two threads read 5, both write 6).
+? `synchronized` method vs block? → A method locks the whole method on `this` (or the Class for static). A block locks only the critical section on a chosen object, giving finer control and less contention.
+? `synchronized` vs `ReentrantLock`? → Both are reentrant mutual exclusion. ReentrantLock adds tryLock with timeout, interruptible waits, fairness and multiple conditions, but you must unlock in finally.
 ! A bathroom with one key: whoever holds the key goes in, others wait.
 
 ## volatile
 > **volatile** guarantees **visibility**: every thread reads the latest value of a variable from main memory instead of a stale CPU cache. It does **not** make operations atomic.
 - **Example:** `volatile boolean running = true;` — a stop flag set by one thread and read by another.
 - `count++` on a volatile is still unsafe (read + add + write): use `AtomicInteger` or `synchronized`.
+? synchronized vs volatile? → `synchronized` gives mutual exclusion (one thread at a time in the block) and visibility. `volatile` gives only visibility: every read sees the latest write, but `count++` is still not atomic. For counters use `AtomicInteger`.
 ! volatile = "always check the notice board, not your old notes".
 
 ## Deadlock
@@ -590,11 +633,14 @@ class Counter {
 - **Example:** Thread 1 holds lock A and waits for B; Thread 2 holds lock B and waits for A.
 - **Prevent:** always acquire locks in the **same order**, use `tryLock()` with a timeout, keep locks short, avoid nested locks.
 - **Detect:** thread dump (`jstack <pid>`).
+? What is a deadlock and how do you avoid it? → Two threads each hold a lock the other needs, so both wait forever. Avoid it by always taking locks in the same order, using `tryLock` with a timeout, and keeping locked sections small.
+? How do you find a deadlock or stuck thread in production? → Take thread dumps with `jstack` or `jcmd Thread.print` a few seconds apart and look for BLOCKED threads and the "Found one Java-level deadlock" section.
 ! Two cars at a one-lane bridge, each waiting for the other to reverse.
 
 ## wait() vs sleep()
 > **wait()** (an `Object` method) **releases the lock** and pauses until another thread calls `notify()`; it must be called inside `synchronized`. **sleep()** (a `Thread` method) pauses for a fixed time and **keeps the lock**.
 - **Example:** a consumer calls `wait()` when the queue is empty and the producer calls `notify()` after adding an item; `Thread.sleep(1000)` simply pauses a retry loop for one second.
+? `sleep()` vs `wait()`? → `sleep` is a static Thread method that pauses without releasing locks. `wait` is an Object method that must be called inside synchronized, releases the monitor and waits for notify or a timeout.
 ! wait = "I'll step aside until called"; sleep = "napping at my desk, still holding the key".
 
 ## ExecutorService & Thread Pools
@@ -619,6 +665,7 @@ CompletableFuture.supplyAsync(() -> "order-42")
 ```
 - `thenCombine` (merge two results), `allOf` (wait for all), `exceptionally` (handle errors).
 - **vs Future:** `Future.get()` blocks and can't be chained.
+? `Future` vs `CompletableFuture`? → Future only supports blocking `get` and cancel. CompletableFuture supports chaining, combining, error handling and manual completion without blocking.
 ! Order food, get a buzzer, and tell the counter what to do when it's ready.
 
 ## Atomic Variables & Locks
@@ -635,6 +682,9 @@ try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
 ```
 - When a virtual thread blocks (DB call, HTTP), the JVM parks it and frees the OS thread for others.
 - Great for I/O-bound work; no gain for CPU-heavy work.
+? What are virtual threads? → JVM-managed lightweight threads (Java 21) that are scheduled onto a few carrier OS threads. When they block on I/O they unmount, so you can run millions with simple blocking code.
+? Do virtual threads make code faster? → They increase throughput for I/O-bound workloads by allowing far more concurrent tasks. They do not speed up CPU-bound work or individual requests.
+? How do you enable virtual threads in Spring Boot? → Set `spring.threads.virtual.enabled=true` (Spring Boot 3.2+ on Java 21+).
 ! Platform threads = buses (expensive); virtual threads = bicycles (cheap, park them anywhere).
 
 ### JVM & Memory
@@ -648,6 +698,7 @@ void demo() {
 }
 ```
 - Too deep recursion → `StackOverflowError`; heap full → `OutOfMemoryError`.
+? Stack vs heap memory? → The stack holds method calls, local variables and references, one stack per thread, freed automatically when a method returns. The heap holds all objects, is shared by threads, and is cleaned by the garbage collector.
 ! Stack = sticky notes on your desk (temporary); heap = the warehouse (shared, cleaned by janitors).
 
 ## Garbage Collection
@@ -656,6 +707,7 @@ void demo() {
 - **Generations:** most objects die young → **Young generation** (frequent, fast minor GC) and **Old generation** (long-lived objects, major GC).
 - **Collectors:** Serial, Parallel, **G1** (default), **ZGC** (very low pauses).
 - You can request GC with `System.gc()` but can't force it.
+? What is garbage collection? → The JVM automatically frees memory of objects no longer reachable from any live reference. You cannot force it (`System.gc()` is only a request). Modern JVMs use G1 by default, with ZGC for very low pause times.
 ! A janitor who throws away anything nobody is holding on to.
 
 ## Memory Leak in Java
@@ -663,6 +715,7 @@ void demo() {
 - **Example:** a `static List<byte[]> cache` that you keep adding to and never clear grows until `OutOfMemoryError`.
 - **Common causes:** growing static collections/caches, listeners never removed, unclosed resources, `ThreadLocal` in thread pools.
 - **Find it:** heap dump (`jcmd <pid> GC.heap_dump`) + Eclipse MAT / VisualVM.
+? What is a ThreadLocal memory leak? → In thread pools, threads live forever. If you never call `remove()`, the value stays attached to the thread, leaking memory and leaking data into the next request.
 ! You forgot to throw out boxes you'll never open again, and they block the garage.
 
 ## Class Loading
@@ -1105,3 +1158,109 @@ String n = null; n + "x"   // "nullx"
 - **Java 21 (LTS):** virtual threads, pattern matching for switch, record patterns, sequenced collections.
 - **Java 25 (LTS, 2025):** simpler `void main()` programs, scoped values. Latest release: Java 27.
 ! LTS releases every two years: 8, 11, 17, 21, 25. Say which one your project used and one feature you used from it.
+
+### Interview Follow-ups
+
+## Follow-ups: Java Core
+? What are the four pillars of OOP? → Encapsulation: private fields behind getters and setters. Inheritance: a class reuses another with `extends`. Polymorphism: one interface, many forms (overloading at compile time, overriding at runtime). Abstraction: show what an object does and hide how (abstract classes and interfaces).
+? Can we override static or private methods? → No. Static methods are hidden, not overridden (the call depends on the reference type). Private methods are not inherited, so they cannot be overridden.
+? What does static mean? → The member belongs to the class, not to an object: one copy shared by all instances, used without creating an object (`Math.max`). Static methods cannot use `this` or instance fields directly. A static block runs once when the class loads.
+? List vs Set vs Map? → List: ordered, allows duplicates, index access (ArrayList). Set: no duplicates (HashSet, LinkedHashSet for insertion order, TreeSet for sorted). Map: key to value pairs with unique keys (HashMap, LinkedHashMap, TreeMap).
+? `Runnable` vs `Callable`? → Runnable's `run()` returns nothing and cannot throw checked exceptions. Callable's `call()` returns a value and can throw checked exceptions. Callable is submitted to an executor and gives a Future.
+? How do you write a thread-safe Singleton? → The simplest: `enum Singleton { INSTANCE; }`. Or a private constructor with a static holder class (`private static class Holder { static final Singleton I = new Singleton(); }`), which is lazy and thread-safe without locks. Double-checked locking needs a `volatile` field.
+? Does finally always run? → Almost always, even after a `return` in try. It does not run if the JVM exits (`System.exit`) or crashes, or the thread is killed.
+? How does HashSet work? → It is backed by a HashMap: each element is stored as a key with a dummy constant value, which is why elements must have correct `equals` and `hashCode`.
+? What is the Integer cache? → `Integer.valueOf` (used by autoboxing) returns cached objects for -128 to 127. So `Integer a = 127, b = 127; a == b` is true, but with 128 it is false. Always compare wrappers with `equals`.
+
+## Follow-ups: JVM, JRE, JDK & How Java Runs
+? What is the JIT compiler? → Part of the JVM that compiles frequently executed bytecode to optimised native code at runtime, using profiling data (inlining, escape analysis). Tiered: C1 then C2.
+? Explain the parent delegation model. → A class loader first delegates loading to its parent, up to Bootstrap. Only if the parent cannot find the class does the child load it. This protects core classes and avoids duplicates.
+? `ClassNotFoundException` vs `NoClassDefFoundError`? → The first is a checked exception when loading by name at runtime fails. The second is an error when a class that existed at compile time is missing or failed static initialisation at runtime.
+? What replaced PermGen? → Metaspace in Java 8. It uses native memory and grows automatically unless capped by `-XX:MaxMetaspaceSize`.
+? Why is `main` static? → So the JVM can call it without creating an object of the class first.
+
+## Follow-ups: Data Types, Operators & Control Flow
+? Why does `Integer a = 128, b = 128; a == b` give false? → `==` compares references. `Integer.valueOf` caches only -128 to 127, so 128 creates two separate objects. Use `equals`.
+? Why does `b = b + 1` fail for a `byte` but `b += 1` compiles? → Arithmetic promotes `byte` to `int`, so `b + 1` is an `int` that needs an explicit cast. Compound assignment includes an implicit narrowing cast.
+? What is `>>>`? → Unsigned right shift. It fills the left bits with zeros, unlike `>>` which copies the sign bit.
+? Is `var` dynamic typing? → No. The compiler infers a fixed static type at compile time. It only removes the need to write the type.
+? What is the size of `boolean`? → Not precisely specified by the JVM spec. Usually one byte in arrays and an `int` slot on the stack.
+
+## Follow-ups: OOP Pillars
+? What is covariant return type? → An overriding method may return a subtype of the parent method's return type, for example `Dog clone()` overriding `Animal clone()`.
+
+## Follow-ups: Classes, Objects & Keywords
+? Can a constructor be private? Why? → Yes. Used for singletons, static factory methods, utility classes (no instances) and builders.
+? What is the difference between a static nested class and an inner class? → A static nested class has no reference to an outer instance. An inner class is tied to an outer instance and can access its fields, which also keeps the outer object alive.
+? Can we access a non-static variable from a static method? → Not directly, because there is no `this`. You need an object reference.
+? What does `final` on a reference variable guarantee? → The variable cannot point to a different object. The object's own state can still change.
+? Shallow vs deep copy? → Shallow copies field values, so nested objects are shared. Deep copies recursively, so the copy is fully independent.
+
+## Follow-ups: Strings
+? How many objects does `new String("hello")` create? → Up to two: the literal "hello" in the pool (if not already there) and a new String object on the heap.
+? Why store passwords in `char[]` rather than `String`? → A `char[]` can be wiped after use. A `String` is immutable and may stay in memory (and the pool) until GC, and can leak into logs.
+? `trim()` vs `strip()`? → `trim` removes characters with code point up to space (ASCII). `strip` removes all Unicode whitespace.
+? `replace` vs `replaceAll`? → Both replace all occurrences. `replace` treats the target literally. `replaceAll` treats it as a regex.
+? Where is the string pool? → On the heap since Java 7 (it was in PermGen before), so pooled strings can be garbage collected.
+? How does `compareTo` work on strings? → Lexicographic comparison of UTF-16 code units. Returns negative, zero or positive. Uppercase letters sort before lowercase.
+
+## Follow-ups: Exception Handling
+? `Error` vs `Exception`? → `Error` indicates serious problems the application usually cannot recover from, like `OutOfMemoryError`. `Exception` covers conditions an application might handle.
+? Does `finally` always execute? → Yes, except when the JVM exits (`System.exit`), crashes, or the thread is killed. It runs even after `return` in try or catch.
+? What are suppressed exceptions? → In try-with-resources, if the body throws and then `close()` also throws, the close exception is added to the primary exception's suppressed list rather than replacing it.
+? Can we have try without catch? → Yes, `try-finally` or try-with-resources without catch are both valid.
+
+## Follow-ups: Collections Framework
+? What is fail-fast? → Iterators that detect structural modification during iteration (via `modCount`) and throw `ConcurrentModificationException`.
+? How do you remove elements while iterating? → Use `Iterator.remove()`, `removeIf`, or collect then remove. Calling `list.remove` inside a for-each throws ConcurrentModificationException.
+? `List.of` vs `Arrays.asList` vs `unmodifiableList`? → `List.of` is immutable and rejects nulls. `Arrays.asList` is a fixed-size view over an array (set allowed, add and remove not). `unmodifiableList` is a read-only view over a list that may still change underneath.
+? Why use `ArrayDeque` instead of `Stack`? → `Stack` extends `Vector`, so every call is synchronised and it exposes index access that breaks stack semantics. `ArrayDeque` is faster and has a clean deque API.
+
+## Follow-ups: HashMap Internals & equals/hashCode
+? What happens if two keys have the same hashCode? → They go to the same bucket. `equals` decides whether it is the same key (replace value) or a different key (append to the chain).
+? Why must the capacity be a power of two? → So `(n-1) & hash` can replace the slower modulo and so resize can split each bucket with a single bit check.
+
+## Follow-ups: Generics
+? Explain PECS. → Producer Extends, Consumer Super. Use `? extends T` when a structure only gives you Ts to read, and `? super T` when it only accepts Ts to write.
+? Is `List<Integer>` a subtype of `List<Number>`? → No, generics are invariant. Use `List<? extends Number>` to accept both.
+? `List<?>` vs `List<Object>`? → `List<Object>` accepts adding any object but only `List<Object>` arguments. `List<?>` accepts a list of any type but you cannot add to it.
+? How do you get the runtime class of T? → You cannot directly. Pass a `Class<T>` token, or capture it with a subclass trick like `TypeReference`.
+? What is a bounded type parameter? → A type parameter restricted with `extends`, such as `<T extends Number>`, so you can call methods of the bound on T.
+
+## Follow-ups: Modern Java: 8 to 25
+? Why was `java.time` introduced? → `Date` and `Calendar` are mutable, not thread-safe, have confusing APIs (0-based months) and poor time zone support. `java.time` types are immutable, thread-safe and clear.
+? What are sealed classes for? → To restrict a hierarchy to known subtypes so the domain is explicit and switches can be checked for exhaustiveness.
+? What is pattern matching for switch? → A switch that matches on types and record structure with guards, binding variables directly, replacing chains of `instanceof` and casts.
+? `Duration` vs `Period`? → Duration measures time in seconds and nanos (for hours, minutes). Period measures in years, months and days (calendar-based).
+? What are default methods for? → To add methods to interfaces without breaking existing implementations. That is how `Collection.stream()` and `forEach` were added in Java 8.
+
+## Follow-ups: Multithreading Fundamentals
+? `start()` vs `run()`? → `start()` creates a new thread that then calls `run()`. Calling `run()` directly executes it on the current thread like any normal method.
+? What is a race condition? → When correctness depends on the interleaving of threads, for example two threads doing `count++` and losing an update.
+? Why call `wait()` in a loop? → Because of spurious wakeups and because another thread may have changed the condition between notify and reacquiring the lock.
+
+## Follow-ups: java.util.concurrent
+? Explain how ThreadPoolExecutor handles a new task. → If fewer than core threads run, start a new thread. Otherwise queue the task. If the queue is full and threads are below max, start a new thread. Otherwise apply the rejection policy.
+? Why avoid `Executors.newFixedThreadPool` in production? → It uses an unbounded `LinkedBlockingQueue`, so a burst can queue tasks until the heap runs out. Build a `ThreadPoolExecutor` with a bounded queue and a rejection policy.
+? `thenApply` vs `thenCompose`? → `thenApply` maps the result with a normal function. `thenCompose` is for a function that returns another CompletableFuture, flattening it (like flatMap).
+? `CountDownLatch` vs `CyclicBarrier`? → A latch lets threads wait for a count to reach zero and cannot be reset. A barrier makes a fixed number of threads wait for each other and can be reused.
+
+## Follow-ups: Virtual Threads & Structured Concurrency
+? What is pinning? → When a virtual thread cannot unmount from its carrier while blocked, for example inside native code or (before Java 24) inside a synchronized block, so it ties up the carrier thread.
+? Why prefer ScopedValue over ThreadLocal? → Scoped values are immutable, bounded to a scope (automatically cleaned up) and cheap to inherit by child threads, which matters with millions of virtual threads.
+
+## Follow-ups: JVM Memory, GC & Troubleshooting
+? Explain the JVM heap structure. → Young generation (Eden plus two survivor spaces) for new objects, and Old generation for long-lived ones. Minor GCs clean young, promoted survivors move to old, major or full GCs clean old. Class metadata lives in Metaspace outside the heap.
+? Which GC would you choose? → G1 by default. ZGC for low latency or very large heaps. Parallel for throughput-focused batch jobs. Serial for tiny heaps or single-CPU containers.
+? How would you debug an OutOfMemoryError? → Enable `HeapDumpOnOutOfMemoryError`, analyse the dump in Eclipse MAT for the largest retained objects and their GC root paths, check GC logs, then fix the leak or right-size the heap.
+? Soft vs weak references? → Soft references are cleared only under memory pressure (good for caches). Weak references are cleared at the next GC once no strong references remain.
+? `-Xms` vs `-Xmx` vs `-Xss`? → Initial heap size, maximum heap size, and thread stack size. Setting Xms equal to Xmx avoids resize pauses in servers.
+
+## Follow-ups: Reflection, Annotations & Proxies
+? What is reflection and where is it used? → Runtime inspection and invocation of classes, methods and fields. Frameworks like Spring, Hibernate, Jackson and JUnit use it to create beans, map entities, serialise objects and find tests.
+? Disadvantages of reflection? → Slower, breaks encapsulation, bypasses compile-time checks, and is restricted by the module system for JDK internals.
+? What does `@Retention(RUNTIME)` mean? → The annotation is kept in the class file and is available through reflection at runtime. SOURCE is discarded by the compiler, CLASS is in the class file but not visible to reflection.
+? JDK proxy vs CGLIB? → JDK proxies implement interfaces only. CGLIB creates a runtime subclass, so it works with concrete classes but not final classes or methods. Spring uses CGLIB by default in Spring Boot.
+? Why does `@Transactional` not work when calling a method from the same class? → Spring applies it through a proxy. An internal `this.method()` call does not go through the proxy, so no transaction is started.
+? What is `serialVersionUID`? → A version number for a serialisable class. Deserialisation fails if the stream's UID does not match the class's UID.
+? What is `transient`? → A field modifier that excludes the field from Java serialisation. It gets its default value after deserialisation.

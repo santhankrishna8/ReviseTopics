@@ -317,6 +317,7 @@ bq.offer(x, 1, TimeUnit.SECONDS);    // wait up to a timeout
 bq.poll(1, TimeUnit.SECONDS);        // wait up to a timeout, else null
 ```
 - Thread-safe. Use it to hand work from producer threads to consumer threads. Others: `PriorityBlockingQueue`, `DelayQueue`, `SynchronousQueue`.
+? How do you implement producer-consumer? → With a `BlockingQueue`: producers `put`, consumers `take`. The queue handles waiting and signalling.
 ! put/take wait; offer/poll with timeout give up.
 
 ### Map
@@ -397,6 +398,9 @@ Map<String, Integer> big = new HashMap<>(1000);        // pre-size: capacity rou
 - Own key classes: override `equals()` AND `hashCode()` together.
 - Iteration order is not guaranteed and can change after a resize.
 - Average O(1) `get/put/remove/containsKey`.
+? Why is `String` a good HashMap key? → It is immutable, final, has a well-distributed hash, and caches the hash code after the first computation.
+? What is the time complexity of HashMap operations? → O(1) on average. Worst case O(log n) per bucket in Java 8+ thanks to treeification, O(n) before Java 8.
+? How is HashMap different in Java 7 and Java 8? → Java 8 added treeification, tail insertion instead of head insertion, a simpler hash function and the split-based resize.
 ! Post office: hashCode picks the PO box, equals picks the right letter.
 
 ## LinkedHashMap (insertion order, LRU cache)
@@ -687,6 +691,7 @@ if (out.length() > 0) out.setLength(out.length() - 1);   // strip trailing comma
 - `+=` on String in a loop is O(n^2) (copies each time). `StringBuilder.append` is amortised O(1).
 - StringBuilder does **not** override `equals()`: `sb1.equals(sb2)` is reference comparison. Compare `toString()` values.
 - `sb.length()` is a method; `sb.reverse()` returns the same builder (chainable).
+? `StringBuilder` vs `StringBuffer`? → Same API. `StringBuffer` synchronises every method (thread-safe, slower). `StringBuilder` does not and is the default choice.
 ! Building text in a loop? StringBuilder. Always.
 
 ## StringBuffer

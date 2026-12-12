@@ -33,6 +33,7 @@ block         new line, full width, width/height work      div p h1 section ul
 inline        flows in text, width/height ignored          span a strong em code
 inline-block  flows in text, width/height and padding work img button input
 ```
+? Block vs inline vs inline-block? → Block elements (`div`, `p`, `h1`) start on a new line and take the full width. Inline elements (`span`, `a`, `strong`) flow within text and ignore width, height and vertical margins. Inline-block flows inline but accepts width, height and margins.
 ! Inline ignores width and vertical margin; inline-block respects them.
 
 ## Forms
@@ -48,6 +49,8 @@ inline-block  flows in text, width/height and padding work img button input
 - Every input needs a `<label>` (placeholder is not a label). `name` is what gets submitted.
 - Built-in validation: `required`, `type`, `min`, `max`, `minlength`, `pattern`; style with `:user-invalid`.
 - `GET` puts data in the URL (search); `POST` puts it in the body (anything that changes data).
+? GET vs POST for forms? → GET encodes fields in the URL: idempotent, cacheable and bookmarkable, good for search. POST sends them in the body: for creating or changing data, larger payloads and file uploads.
+? Why is my form submitting when I click a button? → Buttons inside a form default to type="submit". Give buttons that should not submit `type="button"`.
 ! Label, name, type, required: then client checks, and always server checks too.
 
 ## Accessibility (a11y)
@@ -86,6 +89,7 @@ div  ::before          (0,0,1) each
 - **Pseudo-class** (`:hover`, `:focus-visible`, `:nth-child(2n)`, `:has(img)`, `:disabled`) selects an element in a state.
 - **Pseudo-element** (`::before`, `::after`, `::placeholder`, `::marker`, `::selection`) styles a part of an element; `::before` needs `content`.
 - `:has()` is the "parent selector": `.card:has(img) { ... }`.
+? Pseudo-class vs pseudo-element? → A pseudo-class selects an element in a state: `:hover`, `:focus`, `:nth-child(2)`, `:disabled`. A pseudo-element styles part of an element or adds content: `::before`, `::after`, `::placeholder`, `::first-line`.
 ! One colon: a state. Two colons: a part.
 
 ## Units
@@ -98,6 +102,7 @@ vw/vh   viewport; prefer dvh/svh on mobile (toolbars)
 ch      width of "0"                text measure: max-width: 65ch
 fr      share of free grid space
 ```
+? What is the `fr` unit? → A fraction of the free space left in the grid container after fixed-size and content-sized tracks are placed.
 ! rem for sizes, ch for line length, dvh for full-height on phones.
 
 ### Layout
@@ -120,6 +125,8 @@ fr      share of free grid space
 ```
 - `auto-fill` keeps empty tracks; `auto-fit` collapses them so items stretch.
 - `subgrid` lets children align to the parent grid's tracks.
+? What is the implicit grid? → Rows or columns the browser creates automatically for items that do not fit in the explicitly defined tracks, sized by grid-auto-rows/columns.
+? How do you make a responsive grid without media queries? → `grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr))`.
 ! Grid for page layouts and card grids; Flex for the bits inside.
 
 ## Positioning & z-index
@@ -165,6 +172,7 @@ body { background: var(--bg); color: var(--ink); padding: calc(var(--space) * 2)
 - `transition` animates between two states (hover, open); `@keyframes` + `animation` runs multi-step or looping motion.
 - Animate only **`transform` and `opacity`**: they run on the compositor; `width`, `top`, `margin` trigger layout and jank.
 - Respect `@media (prefers-reduced-motion: reduce)`.
+? Transition vs animation? → A transition animates between two states when a property changes; a keyframe animation runs a defined sequence of steps, can loop, and starts without a state change.
 ! transform + opacity, and a reduced-motion branch.
 
 ## BEM & SCSS
@@ -185,3 +193,101 @@ body { background: var(--bg); color: var(--ink); padding: calc(var(--space) * 2)
 ? em vs rem? → `em` is relative to the parent's font size and compounds when nested; `rem` is relative to the root font size and stays consistent.
 ? What makes a site accessible? → Semantic HTML, labels on inputs, alt text, 4.5:1 text contrast, full keyboard access with visible focus, and ARIA only where native elements fall short.
 ? async vs defer? → Both download without blocking parsing; `defer` runs scripts in order after the document is parsed, `async` runs each one as soon as it arrives.
+
+### Interview Follow-ups
+
+## Follow-ups: HTML & CSS
+? What are the position values? → `static` (default, normal flow), `relative` (offset from its normal place; becomes the reference for absolute children), `absolute` (taken out of the flow, positioned against the nearest positioned ancestor), `fixed` (against the viewport, stays put on scroll), `sticky` (normal until a scroll threshold, then sticks).
+? What is specificity? → How the browser picks the winning rule when several match. Inline styles beat IDs, IDs beat classes, attributes and pseudo-classes, which beat elements and pseudo-elements. On a tie, the later rule wins. `!important` overrides all; avoid it.
+? How do you make a site responsive? → Mobile-first CSS, fluid layouts with flex, grid and percentages, relative units (rem, %, vw), `max-width: 100%` on images, and media queries at breakpoints (`@media (min-width: 768px)`), plus container queries for components.
+? px vs em vs rem vs % vs vh/vw? → `px` is fixed. `em` is relative to the element's own font size, which compounds when nested. `rem` is relative to the root (html) font size, consistent and accessible. `%` is relative to the parent. `vh` and `vw` are 1% of the viewport height and width.
+? CSS variables vs Sass variables? → Sass variables are replaced at compile time and cannot change in the browser. CSS custom properties exist at runtime, cascade and inherit, can be scoped to elements, changed by JavaScript or media queries, and used for theming.
+? What does <!DOCTYPE html> do? → It tells the browser to use standards mode with modern HTML5 rules. Without it the browser falls into quirks mode with old, inconsistent layout behaviour.
+? What is the viewport meta tag for? → `<meta name="viewport" content="width=device-width, initial-scale=1">` makes mobile browsers use the device width instead of pretending to be a desktop screen. Responsive CSS needs it.
+? How do you make a page accessible? → Semantic elements, `alt` text on images, a `<label>` for every input, keyboard access for everything with a visible focus, enough colour contrast, headings in order, and ARIA attributes only where native HTML is not enough.
+? `display: none` vs `visibility: hidden` vs `opacity: 0`? → none removes the element from layout and the accessibility tree; visibility hidden keeps its space but hides it from everyone; opacity 0 keeps space and remains interactive and announced.
+? id vs class? → An id must be unique per page and has high specificity; a class can be reused on many elements. Style with classes; keep ids for anchors, labels and JavaScript hooks.
+
+## Follow-ups: HTML Document Structure & Semantics
+? What does the doctype do? → It tells the browser to render in standards mode. Without it, pages render in quirks mode, which emulates old browser bugs such as the legacy box model.
+? `<section>` vs `<article>` vs `<div>`? → `article` is self-contained content that could stand alone; `section` groups related content under a heading; `div` has no meaning and is only a styling container.
+? `<strong>` vs `<b>`? → `strong` marks importance and is conveyed semantically; `b` only draws attention stylistically without implying importance.
+? Why should images have width and height attributes? → The browser can compute the aspect ratio and reserve space before the image loads, avoiding layout shift (CLS).
+? When is `alt=""` correct? → For purely decorative images: an empty alt tells screen readers to skip the image. A missing alt makes some readers announce the file name.
+? Link or button? → A link navigates to a URL (and supports open-in-new-tab); a button triggers an action on the current page such as submit, open or toggle.
+? Why might a div inside a p break your layout? → A p can only contain phrasing content, so the parser closes the paragraph before the div, producing different DOM than you wrote.
+
+## Follow-ups: Forms & Validation
+? What enctype do file uploads need? → `multipart/form-data` (FormData with fetch sets it automatically with the boundary).
+? Is HTML validation enough? → No. It improves UX but is trivially bypassed; the server must validate everything again.
+? `submit()` vs `requestSubmit()`? → `requestSubmit()` runs constraint validation and fires the submit event like a real user submission; `submit()` sends immediately and skips both.
+? How do you show a custom validation message? → `input.setCustomValidity("message")` then `reportValidity()`; clear it with an empty string once valid.
+? Why not use a placeholder as the label? → It disappears on typing, often has poor contrast, is not reliably announced, and leaves users unsure what the field was.
+? What is the Post/Redirect/Get pattern? → After a successful POST the server redirects to a GET page, so refreshing does not resubmit the form.
+
+## Follow-ups: Accessibility (a11y)
+? What is the first rule of ARIA? → Do not use ARIA when a native HTML element or attribute provides the semantics and behaviour; ARIA only changes what is announced, not how things work.
+? What does `aria-hidden="true"` do and when is it wrong? → It removes the element and its children from the accessibility tree. It is wrong on focusable or interactive content, because keyboard users can focus something screen readers cannot perceive.
+? `aria-label` vs `aria-labelledby` vs `aria-describedby`? → aria-label supplies a name string; aria-labelledby names the element from other visible elements (and takes precedence); aria-describedby adds supplementary description such as hints or errors.
+? What do tabindex 0 and -1 mean? → 0 puts an element in the natural tab order; -1 makes it focusable only programmatically. Positive values reorder tabbing and should be avoided.
+? How do you make a modal accessible? → Use `<dialog>` with showModal (or role=dialog with aria-modal and a label), move focus inside, trap focus, close on Esc, make the background inert, and return focus to the trigger when closed.
+? What contrast ratios does WCAG AA require? → 4.5:1 for body text, 3:1 for large text and for essential UI components and graphics.
+? How do you announce a "Saved" message to screen readers? → Update text inside a pre-existing live region such as `role="status"` (polite) or `role="alert"` for urgent errors.
+? What does POUR stand for? → Perceivable, Operable, Understandable, Robust: the four WCAG principles.
+
+## Follow-ups: CSS Fundamentals: Selectors & the Box Model
+? Why use `box-sizing: border-box`? → Declared widths then equal rendered widths regardless of padding and border, which makes layouts and percentages predictable.
+? What is margin collapsing? → Adjacent vertical margins of block boxes combine into a single margin equal to the larger one. It does not occur in flex or grid layouts, for horizontal margins, or across a BFC boundary.
+? What is a block formatting context? → An independent layout region whose contents do not interact with outside floats or margins. `display: flow-root` is the clean way to create one.
+? What does `:has()` do? → Selects an element if a relative selector matches inside or after it, for example `.card:has(img)`; effectively a parent selector.
+? `:is()` vs `:where()`? → Both match any selector in the list; `:is()` takes the specificity of its most specific argument, `:where()` always has zero specificity.
+? Why does width not apply to my span? → span is inline; inline boxes ignore width and height. Use inline-block, block, or make the parent a flex/grid container.
+
+## Follow-ups: Cascade, Specificity & Inheritance
+? Can 11 classes override an ID? → No. Columns never overflow into each other, so any number of classes loses to one ID.
+? What are cascade layers for? → Controlling precedence explicitly by layer order instead of fighting specificity, for example keeping resets and vendor CSS beneath components and utilities.
+? What order does the cascade use? → Origin and importance, context, element-attached styles, layers, specificity, then order of appearance.
+? `initial` vs `unset` vs `revert`? → initial uses the property's specification default; unset inherits for inherited properties and otherwise acts as initial; revert rolls back to the browser or user stylesheet value.
+? Which properties inherit? → Mostly text-related ones: color, font properties, line-height, text-align, visibility, cursor, plus custom properties. Box properties such as margin, padding, border and background do not.
+? When is `!important` acceptable? → For utility classes meant to always win and for overriding styles you do not control; elsewhere it hides specificity problems.
+
+## Follow-ups: Flexbox
+? Main axis vs cross axis? → The main axis follows flex-direction (horizontal for row); the cross axis is perpendicular. justify-content aligns along the main axis, align-items along the cross axis.
+? What does `flex: 1` mean? → `flex-grow: 1; flex-shrink: 1; flex-basis: 0%`, so items share space equally regardless of their content size.
+? Why does my flex item overflow instead of shrinking? → Flex items default to `min-width: auto`, so they cannot shrink below their content's minimum width. Set `min-width: 0` (or overflow hidden) on the item.
+? `align-items` vs `align-content`? → align-items aligns items within each line; align-content distributes the lines themselves and only matters when items wrap onto multiple lines.
+? How do you centre an element both ways? → On the parent: `display: flex; justify-content: center; align-items: center` (or grid with `place-items: center`).
+? Is `order` safe to use? → Only for presentational reordering: keyboard and screen reader order still follow the DOM, so do not reorder meaningful content with it.
+
+## Follow-ups: CSS Grid
+? `auto-fit` vs `auto-fill`? → Both create as many tracks as fit. auto-fill keeps empty tracks; auto-fit collapses them so the remaining items stretch. They differ only when there are fewer items than tracks.
+? Why use `minmax(0, 1fr)` instead of `1fr`? → `1fr` has an automatic minimum equal to the content's minimum size, so long content can blow out the track; `minmax(0, 1fr)` allows it to shrink.
+? What does subgrid solve? → Aligning content inside nested grids (such as card headers and footers) to the parent grid's tracks.
+
+## Follow-ups: Positioning, z-index & Stacking Contexts
+? What creates a stacking context? → The root, positioned elements with a z-index, fixed or sticky elements, opacity below 1, transforms, filters, isolation: isolate, mix-blend-mode, and a few other properties.
+? Why does `position: sticky` not stick? → Missing top/bottom threshold, an ancestor with overflow hidden/auto creating a different scroll container, or a parent that is no taller than the sticky element.
+? Why does my fixed element scroll with its parent? → An ancestor has transform, filter, perspective, contain or will-change, which makes it the containing block for fixed descendants.
+? How do you centre an element of unknown size? → Grid or flex on the parent, or absolute positioning with top/left 50% and translate(-50%, -50%).
+
+## Follow-ups: Responsive Design & Units
+? What is mobile-first CSS? → Writing base styles for small screens and layering min-width media queries for larger screens, which keeps the small-screen path simplest.
+? Media queries vs container queries? → Media queries respond to the viewport; container queries respond to the size of a containing element, so reusable components adapt to wherever they are placed.
+? Why does `100vh` cause problems on mobile? → It is based on the largest viewport (toolbars hidden), so content is hidden behind the browser UI. Use dvh or svh.
+? Percentage padding-top: relative to what? → The containing block's width, which is how the old aspect-ratio padding hack worked (now replaced by `aspect-ratio`).
+? How does `srcset` with `sizes` work? → srcset lists candidate files with their intrinsic widths; sizes tells the browser how wide the image will render; the browser combines that with device pixel ratio to download the best candidate.
+? Why mix rem into a `clamp()` font size? → So text still scales with browser zoom and user font settings; vw-only sizes ignore zoom.
+
+## Follow-ups: Transitions, Transforms & Animations
+? Which properties are cheapest to animate and why? → transform and opacity, because the compositor can update them without recalculating layout or repainting.
+? Does a transform affect layout? → No. The element keeps its original space; only its rendering moves, so surrounding elements do not reflow.
+? How do you respect users who dislike motion? → Use the prefers-reduced-motion media query to remove or shorten movement, keeping essential feedback such as fades.
+? What is `will-change` for? → Hinting that a property will animate so the browser can prepare a separate layer. Overuse wastes memory, so apply it only around the animation.
+? Can you transition `display: none`? → Yes in modern browsers, using `transition-behavior: allow-discrete` (or `allow-discrete` in the transition shorthand) together with `@starting-style` for the entry state.
+
+## Follow-ups: CSS Variables, BEM & SCSS
+? What is BEM and why use it? → Block__Element--Modifier naming. It keeps specificity flat and predictable, avoids coupling styles to DOM structure, and makes class purpose obvious.
+? `@use` vs `@import` in Sass? → @use loads a module once with a namespace and private members; @import put everything in one global scope, could load files multiple times, and is deprecated.
+? Mixin vs `@extend`? → A mixin copies declarations wherever it is included (can take arguments); @extend makes selectors share a rule set, which can produce unexpected selector combinations. Prefer mixins.
+? How would you implement dark mode? → Define colour tokens as custom properties on :root, override them under `prefers-color-scheme: dark` and/or a `data-theme` attribute, and use only the tokens in components.
+? What happens if a `var()` value is invalid? → The property becomes invalid at computed-value time and falls back to its inherited or initial value, not to an earlier declaration.

@@ -6,6 +6,13 @@
 > **REST** (Representational State Transfer) is an architectural style for APIs: everything is a **resource** with a URI, clients manipulate it through **representations** (usually JSON) using standard **HTTP methods**, and every request is **stateless**.
 - **Example:** `GET /orders/42` returns order 42 as JSON; `DELETE /orders/42` removes it.
 - REST is a style, not a protocol or standard; "RESTful" APIs follow its constraints to different degrees.
+? What is REST? → An architectural style for APIs over HTTP. Everything is a resource with a URL (`/users/42`), you act on it with HTTP methods (GET, POST, PUT, PATCH, DELETE), data travels as representations (usually JSON), and every request is stateless: it carries everything the server needs, such as the auth token.
+? REST vs SOAP vs GraphQL? → REST: resources plus HTTP methods, usually JSON, simple and cacheable. SOAP: XML messages with a strict WSDL contract and WS-* standards, mostly legacy enterprise. GraphQL: one endpoint where the client asks for exactly the fields it needs, which avoids over-fetching but makes caching and rate limiting harder.
+? How do you name REST endpoints? → Use plural nouns, not verbs: `GET /orders`, `GET /orders/42`, `POST /orders`, `GET /users/7/orders`. Filters, sorting and paging go in query parameters: `/orders?status=NEW&sort=date,desc&page=0&size=20`. Lowercase, hyphens for multiple words.
+? How should REST resources be named? → As plural nouns representing resources (/orders, /orders/42), lowercase with hyphens, hierarchical for containment, with HTTP methods expressing the action.
+? How do you design sorting in a REST API? → A sort query parameter with field names and directions, a whitelist of allowed fields, and a deterministic tie-breaker (such as id).
+? How do you prevent lost updates in a REST API? → Optimistic concurrency: clients send If-Match with the ETag (version) they edited; the server rejects stale updates with 412 Precondition Failed.
+? Which REST constraint does caching relate to? → The cacheable constraint: responses must declare whether they are cacheable so clients and intermediaries can reuse them.
 ! Nouns in the URL, verbs in the HTTP method.
 
 ## The Six Constraints
@@ -43,6 +50,7 @@ PATCH    partial update         no    not always  yes
 DELETE   remove                 no    yes         optional
 ```
 - **Safe:** does not change server state. **Idempotent:** repeating the request leaves the same state as doing it once (the response may differ, e.g. 404 on a second DELETE).
+? Safe vs idempotent methods? → Safe methods do not change anything on the server (GET, HEAD, OPTIONS). Idempotent methods may change data, but repeating them changes nothing more (PUT, DELETE). Every safe method is idempotent; not every idempotent method is safe.
 ! Retries are safe only for idempotent methods.
 
 ## PUT vs PATCH vs POST
@@ -53,6 +61,7 @@ PATCH /users/7   {"role":"ADMIN"}                                   only role ch
 POST  /users     {"name":"Ann","email":"a@x.io"}                   201 + Location: /users/8
 ```
 - Fields missing from a PUT body are reset; missing from a PATCH body are left alone.
+? PUT vs PATCH vs POST? → POST creates a new resource and the server picks the id; it is not idempotent (two calls make two orders). PUT replaces the whole resource at a known URL and is idempotent. PATCH sends only the changed fields.
 ! PUT = replace, PATCH = edit, POST = create.
 
 ## Idempotency Keys
@@ -82,6 +91,7 @@ POST  /users     {"name":"Ann","email":"a@x.io"}                   201 + Locatio
 500 Internal Server Error   bug on the server
 502 / 503 / 504     bad gateway / unavailable / gateway timeout
 ```
+? Which status codes should you know? → 200 OK, 201 Created (after POST, with a Location header), 204 No Content (after DELETE), 400 Bad Request (validation), 401 Unauthorized (not logged in), 403 Forbidden (no permission), 404 Not Found, 409 Conflict (duplicate or version clash), 422 Unprocessable Entity, 429 Too Many Requests, 500 Internal Server Error, 502/503/504 for upstream or availability problems.
 ! 4xx = the client should change the request; 5xx = the server failed.
 
 ## 401 vs 403, 400 vs 422
@@ -118,6 +128,7 @@ POST  /users     {"name":"Ann","email":"a@x.io"}                   201 + Locatio
 ## Path vs Query Parameters
 > **Path** identifies a resource (`/users/7`); **query** filters, sorts, searches or paginates a collection (`/users?role=admin&sort=-createdAt&page=2`).
 - Required identity goes in the path; optional modifiers go in the query.
+? Path parameter vs query parameter? → Path parameters identify a specific resource; query parameters filter, sort, paginate or otherwise modify how a collection or representation is returned.
 ! Path = which one; query = which ones and how.
 
 ## Headers Worth Knowing
@@ -144,6 +155,7 @@ Media type    Accept: application/vnd.shop.v1+json   most RESTful, most complex
 ```
 - **Breaking:** removing or renaming fields, changing types, new required input. **Non-breaking:** adding optional fields or endpoints.
 - Deprecate with `Deprecation` and `Sunset` headers and a migration window.
+? What API versioning strategies exist? → URI path (/v1/), query parameter (?version=1), custom header (API-Version: 1) and media type (Accept: application/vnd.app.v1+json).
 ! Add, don't change: new fields are free, removed fields need a new version.
 
 ## Pagination: Offset vs Cursor
@@ -168,6 +180,7 @@ Level 2  HTTP verbs + status codes        <- most "REST" APIs
 Level 3  hypermedia: responses carry links to next actions (HATEOAS)
 ```
 - HATEOAS: `"_links": { "self": ..., "cancel": { "href": "/orders/42/cancel" } }`. Spring HATEOAS builds them.
+? What is the Richardson Maturity Model? → A four-level model of REST maturity: level 0 uses one endpoint as an RPC tunnel, level 1 introduces resources, level 2 uses HTTP methods and status codes properly, level 3 adds hypermedia controls (HATEOAS).
 ! Most real APIs stop at level 2; know what level 3 adds.
 
 ### Security & Quality
@@ -223,3 +236,75 @@ public record UserDto(
 ? What is an ETag? → A fingerprint of a resource version. Clients send it back in `If-None-Match` to get 304 when unchanged, or in `If-Match` to avoid overwriting someone else's update.
 ? What is HATEOAS? → Hypermedia as the Engine of Application State: responses include links to related actions, so clients navigate the API from responses instead of hardcoding URLs.
 ? How do you secure a REST API? → HTTPS, token-based authentication (OAuth 2.0 / JWT), authorization checks per resource, input validation, rate limiting, a strict CORS policy and no sensitive data in URLs or error messages.
+
+### Interview Follow-ups
+
+## Follow-ups: REST APIs & JSON
+? What are the HTTP methods and what does each do? → GET reads, POST creates, PUT replaces a whole resource, PATCH changes part of it, DELETE removes it. HEAD is GET without the body, and OPTIONS asks what is allowed (used by CORS preflight).
+? What is JSON? Its data types? → JavaScript Object Notation: a text format for data. Six value types: string, number, boolean, null, object `{}` and array `[]`. Keys must be double-quoted strings; no comments, no trailing commas, no dates (send ISO-8601 strings).
+? How do you paginate? → Offset pagination (`?page=2&size=20`) is simple and lets users jump to a page, but is slow on big tables and shifts when rows are inserted. Cursor pagination (`?after=<last id>`) is fast and stable for feeds and infinite scroll. Return the items plus paging info (total or next cursor).
+? What is content negotiation? → The client says which format it wants with `Accept: application/json`, and which format it sends with `Content-Type`. The server picks a matching converter, or replies 406 or 415.
+? How does Spring convert JSON? → Jackson's ObjectMapper, through an HttpMessageConverter: `@RequestBody` JSON to an object, return values from an object to JSON. Customise with `@JsonProperty`, `@JsonIgnore`, `@JsonFormat`, or application properties.
+? How do you test an API? → Manually with Postman, Insomnia or curl; automated with `@WebMvcTest` and MockMvc for controllers, `@SpringBootTest` with a real HTTP client for integration, and REST Assured or contract tests between services. Check the status, headers, body and error cases.
+
+## Follow-ups: REST Principles
+? Resource vs representation? → A resource is the conceptual entity (order 42); a representation is a concrete format of its state at a moment (a JSON document) sent over the wire.
+? Is every JSON-over-HTTP API RESTful? → No. Many ignore hypermedia or misuse methods and status codes; they are HTTP APIs at Richardson level 1 or 2 rather than fully RESTful.
+
+## Follow-ups: HTTP Methods, Safety & Idempotency
+? Is POST idempotent? PATCH? → POST is not; repeating it may create duplicates. PATCH is not guaranteed idempotent, because a patch can describe relative changes.
+? PUT vs POST for creation? → Use POST to a collection when the server assigns the id; use PUT when the client knows the full URI of the resource to create or replace.
+? Is DELETE idempotent if the second call returns 404? → Yes. Idempotency concerns the resulting server state, which is identical; the response code may differ.
+? How do you make POST safe to retry? → Use an Idempotency-Key header: the server records the key and result and returns the same result for repeated requests instead of processing them again.
+? What is OPTIONS used for? → Discovering allowed methods and capabilities, notably for CORS preflight requests sent by browsers before cross-origin non-simple requests.
+
+## Follow-ups: HTTP Status Codes
+? 401 vs 403? → 401 means the request lacks valid authentication (who are you?); 403 means the server knows or does not need to know who you are, but you are not permitted (you may not do this).
+? 400 vs 422? → 400 for malformed requests (bad JSON, wrong types); 422 for well-formed requests that fail semantic or business validation. Many APIs use 400 for both; be consistent.
+? What should a successful POST that creates a resource return? → 201 Created with a Location header pointing to the new resource, usually with its representation in the body.
+? 502 vs 503 vs 504? → 502: a gateway received an invalid response from upstream; 503: the service is temporarily unavailable or overloaded; 504: the gateway timed out waiting for upstream.
+? When is 304 returned? → For a conditional GET whose validator (ETag or Last-Modified) shows the client's cached copy is still current; the response has no body.
+? When do you use 409? → When the request conflicts with the current state of the resource, such as a duplicate unique key, an outdated version, or an invalid state transition.
+? What is 202 Accepted for? → Long-running work accepted for asynchronous processing; the response points to a status resource the client can poll.
+
+## Follow-ups: Resource Naming & URI Design
+? How do you model a "cancel order" operation? → As a state change (PATCH status) or a sub-resource creation such as POST /orders/42/cancellation, rather than a verb URL like /cancelOrder.
+? Why avoid verbs in URIs? → HTTP methods already express the operation; verb URIs turn the API into RPC and lose uniform semantics like caching and idempotency.
+
+## Follow-ups: API Versioning
+? Which strategy would you choose? → URI path versioning for public APIs because it is explicit and easy to route, document and cache; header or media type when clean URIs matter and clients are sophisticated.
+? What is a breaking change? → Any change that can break existing clients: removing or renaming fields, changing types or meaning, adding required inputs, or changing behaviour.
+? How do you avoid frequent versions? → Make additive, backward-compatible changes, have clients ignore unknown fields, and reserve new versions for real breaking changes.
+? How do you retire an old version? → Announce deprecation, add Sunset/Deprecation headers and docs, track usage, give migration time, then remove it.
+
+## Follow-ups: Pagination, Sorting & Filtering
+? Why is deep offset pagination slow? → The database must read and discard all rows before the offset, so cost grows with the page number; keyset queries use an index to start directly after the last seen row.
+? Where should pagination metadata go? → In the response body (page, size, totals or nextCursor) and/or Link headers with next and prev relations.
+? How do you prevent clients from requesting huge pages? → Enforce a maximum page size and a default when none is given.
+? How do you handle complex search criteria? → Use query parameters for simple filters and a POST search endpoint with a JSON criteria body for complex ones.
+
+## Follow-ups: Caching & Conditional Requests
+? no-cache vs no-store? → no-cache allows storing but requires revalidation with the server before every use; no-store forbids storing the response anywhere.
+? How do ETags work? → The server labels a representation with an ETag; clients send it back in If-None-Match, and if it still matches the server replies 304 Not Modified without a body.
+? What does the Vary header do? → It tells caches which request headers affect the response, so different variants are cached separately.
+
+## Follow-ups: Richardson Maturity Model & HATEOAS
+? At which level are most APIs? → Level 2: resource URIs with proper methods and status codes, but no hypermedia.
+? Why is HATEOAS rarely implemented? → It increases payload and client complexity and most clients are written against documented URIs anyway; benefits appear mainly for long-lived, workflow-heavy or public APIs.
+? What is HAL? → Hypertext Application Language: a JSON convention with _links for hyperlinks and _embedded for embedded resources, the default format in Spring HATEOAS.
+
+## Follow-ups: JSON Syntax & Data Types
+? Name things that are not valid JSON. → Comments, trailing commas, single-quoted strings, unquoted keys, leading zeros, NaN or Infinity, undefined, and functions.
+? How should dates be represented in JSON? → As ISO 8601 strings with a time zone or offset (for example 2026-10-14T10:02:11Z), documented in the API contract.
+? Why send large numeric ids as strings? → JavaScript and many parsers store numbers as doubles, which lose precision above 2^53 - 1, corrupting 64-bit ids.
+? What is JSON Schema? → A vocabulary for describing and validating JSON structure (types, required fields, formats, constraints), used by OpenAPI and validation libraries.
+? Is the order of keys in a JSON object significant? → No. Objects are unordered collections by specification; do not rely on key order.
+
+## Follow-ups: JSON in Java: Jackson
+? How do you convert a Java object to JSON and back? → With Jackson's ObjectMapper: writeValueAsString for serialization and readValue with a class (or TypeReference for generics) for deserialization.
+? What does @JsonIgnore do vs @JsonInclude(NON_NULL)? → @JsonIgnore always excludes a property from serialization and deserialization; @JsonInclude(NON_NULL) only omits it from output when its value is null.
+? Why might deserialization fail with "Unrecognized field"? → A plain ObjectMapper fails on unknown properties by default. Spring Boot disables this, or you can use @JsonIgnoreProperties(ignoreUnknown = true) or the configuration feature.
+? How do you deserialize a generic list? → Pass a TypeReference, for example new TypeReference<List<OrderDto>>() {}, because erasure removes the element type at runtime.
+? How do you avoid infinite recursion with bidirectional JPA relations? → Return DTOs instead of entities, or use @JsonManagedReference/@JsonBackReference or @JsonIgnore on one side.
+? Is ObjectMapper thread-safe? → Yes, once configured; create it once and reuse it, because construction is expensive.
+? What changes with Jackson 3? → New tools.jackson packages for core and databind, immutable builder-configured mappers, unchecked exceptions and updated defaults; annotations remain in com.fasterxml.jackson.annotation.

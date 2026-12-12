@@ -10,6 +10,7 @@ Runnable r = () -> System.out.println("hi");
 ```
 - **Why:** pass behaviour (a filter, a sort rule) without an anonymous class.
 - Captured local variables must be **effectively final**: the lambda may run later or on another thread.
+? What is a lambda expression? → An anonymous function you can pass around like a value: `(params) -> body`. Example: `(a, b) -> a + b`. It implements a functional interface, which lets you pass behaviour (a filter rule, a comparator) instead of writing an anonymous class.
 ! Lambda = a method body with no name, typed by the interface it fills.
 
 ## The Four Core Functional Interfaces
@@ -34,6 +35,8 @@ Bound instance    System.out::println    x -> System.out.println(x)
 Unbound instance  String::length         s -> s.length()
 Constructor       ArrayList::new         () -> new ArrayList<>()
 ```
+? What is a method reference? → A shorter lambda that only calls an existing method: `String::toUpperCase` means `s -> s.toUpperCase()`. Four kinds: static (`Integer::parseInt`), bound instance (`System.out::println`), unbound instance (`String::length`), constructor (`ArrayList::new`).
+? Name the four kinds of method references. → Static (`Math::abs`), bound instance (`obj::method`), unbound instance (`String::length`), constructor (`User::new`).
 ! Use one when the lambda just forwards its arguments.
 
 ### The Stream Pipeline
@@ -49,6 +52,9 @@ List<String> names = employees.stream()          // source
 ```
 - **Lazy:** nothing runs until the terminal operation. **Single use:** a consumed stream throws `IllegalStateException`.
 - Elements flow one at a time through the whole chain (vertical processing), which is why `findFirst` can stop early.
+? What is a Stream? → A pipeline that processes a collection's elements declaratively: a source, then intermediate operations like `filter` and `map`, then one terminal operation like `collect`. It stores no data, never changes the source, runs lazily, and can be used only once. Example: `names.stream().filter(n -> n.startsWith("A")).toList()`.
+? What does "streams are lazy" mean? → Intermediate operations only build the pipeline. When the terminal operation runs, each element goes through the whole chain one at a time, and short-circuit operations like `findFirst` stop early. With `findFirst`, only the first element is filtered and mapped.
+? How do you sort in descending order with streams? → `sorted(Comparator.reverseOrder())` for natural order, or `sorted(Comparator.comparing(Employee::salary).reversed())` for a field.
 ! No terminal operation, no work.
 
 ## Intermediate vs Terminal Operations
@@ -88,6 +94,8 @@ Optional<Integer> max = nums.stream().reduce(Integer::max);   // no identity -> 
 int total = orders.stream().mapToInt(Order::qty).sum();       // prefer the specialised form
 ```
 - The accumulator must be **associative** and the identity neutral, or parallel results break.
+? What is reduce? → It combines all elements into one value: `nums.stream().reduce(0, Integer::sum)` adds them up. The first argument is the starting value (identity), the second the combining function.
+? Why does reduce without an identity return Optional? → The stream might be empty, and then there is no value to return.
 ! For sums, counts and joins, use `sum()`, `count()`, `Collectors.joining` instead of reduce.
 
 ### Collectors
@@ -116,6 +124,7 @@ Map<String, Optional<Employee>> topPaid = emps.stream()
 Map<Boolean, List<Employee>> seniors = emps.stream().collect(partitioningBy(e -> e.age() > 40));
 ```
 - Other downstreams: `mapping`, `summingInt`, `toSet`, `joining`, `collectingAndThen`, `filtering`, `flatMapping`.
+? groupingBy vs partitioningBy? → `groupingBy(classifier)` makes a `Map` with one group per key: employees by department. `partitioningBy(predicate)` always makes exactly two groups, `true` and `false`: passed vs failed.
 ! groupingBy = SQL GROUP BY; the downstream collector is the aggregate.
 
 ## joining, counting, summarizing, teeing
@@ -154,6 +163,7 @@ User u = findUser(id).orElseThrow(() -> new NotFoundException(id));
 ```
 - `orElse(x)` always evaluates `x`; `orElseGet(() -> x)` evaluates only when empty. Use `orElseGet` for expensive defaults.
 - Don't: use `Optional` for fields or parameters, call `get()` without checking, or return `null` from an Optional method.
+? What is Optional? → A container that may or may not hold a value, used as a return type so "no result" is explicit instead of `null`. `findById(id).map(User::name).orElse("Guest")`. Get the value with `orElse`, `orElseGet`, `orElseThrow`; avoid a bare `get()`.
 ! Optional is for return values; chain map / filter / orElse, never `get()` blind.
 
 ## Primitive Streams & Boxing
@@ -172,6 +182,7 @@ List<Integer> boxed = IntStream.range(0, 5).boxed().toList();
 - Good: big `ArrayList` or arrays, pure functions, cheap merge. Bad: I/O, small data, `LinkedList`, ordered ops like `limit` and `findFirst`, shared mutable state.
 - Blocking calls inside a parallel stream starve the shared pool for the whole JVM.
 - `forEach` in parallel has no order; use `forEachOrdered` if order matters (and lose some speed).
+? Why is `forEach` with `list.add` wrong in a parallel stream? → `ArrayList` is not thread-safe, so several threads adding at once lose elements or throw. Collect with `toList()` or `collect(...)` instead.
 ! Measure first: parallel is often slower.
 
 ## Common Stream Mistakes
@@ -186,6 +197,7 @@ List<Integer> boxed = IntStream.range(0, 5).boxed().toList();
 ## Stream vs Loop
 - Stream: declarative, composable, easy grouping and parallelism; slightly slower for tiny hot loops and harder to debug.
 - Loop: clearer for early exits with complex state, checked exceptions, or mutating several variables.
+? Are streams faster than loops? → Not usually for small or simple work: they add some overhead. They win on readability, and parallel streams can win on large CPU-heavy data.
 ! Pick whichever reads clearer; the speed difference rarely matters.
 
 ### Classic Stream Coding Questions
@@ -234,3 +246,34 @@ boolean allPositive = nums.stream().allMatch(n -> n > 0);
 ? What does toMap do with duplicate keys? → It throws `IllegalStateException` unless you pass a merge function as the third argument.
 ? Can you reuse a stream? → No. After a terminal operation it is consumed; calling it again throws `IllegalStateException`.
 ? Stream.toList() vs Collectors.toList()? → `toList()` (Java 16) returns an unmodifiable list; `Collectors.toList()` makes no guarantee about mutability (it is an `ArrayList` in practice).
+
+### Interview Follow-ups
+
+## Follow-ups: Streams & Lambdas
+? What is a functional interface? Name some. → An interface with exactly one abstract method, so a lambda can implement it. `@FunctionalInterface` makes the compiler check that. Built-in ones: `Predicate<T>` (test, returns boolean), `Function<T,R>` (apply), `Consumer<T>` (accept, returns nothing), `Supplier<T>` (get, takes nothing), plus `Runnable` and `Comparator`.
+? What is the Collectors class? → A utility class (`java.util.stream.Collectors`) of ready-made recipes for `collect()`: `toList`, `toSet`, `toMap`, `joining`, `counting`, `groupingBy`, `partitioningBy`, `averagingInt`, `summingInt`, `mapping`. They turn a stream into a collection, a map, a string or a number.
+? How do you count items per group? → `groupingBy` with a downstream collector: `emps.stream().collect(Collectors.groupingBy(Employee::dept, Collectors.counting()))` gives `{Finance=1, HR=2, IT=3}`.
+? Why must variables used inside a lambda be effectively final? → The lambda captures the value, and it may run later or on another thread. If the variable could change, the result would be confusing and unsafe, so Java forbids it.
+? filter vs map? → `filter` keeps or drops elements using a `Predicate` (count can shrink, type stays). `map` transforms every element using a `Function` (count stays, type can change).
+? findFirst vs findAny? → `findFirst` returns the first element in order. `findAny` may return any element; it is faster in parallel streams. Both return an `Optional`.
+
+## Follow-ups: Lambdas, Functional Interfaces & Method References
+? Why must captured variables be effectively final? → Lambdas capture the value, not the variable. Allowing changes would create confusing behaviour and data races when the lambda runs later or on another thread.
+? Lambda vs anonymous class? → A lambda only implements functional interfaces, has no own `this` (uses the enclosing one), and is compiled via `invokedynamic`. An anonymous class can implement any interface or extend a class and has its own `this` and state.
+? Can a functional interface have default methods? → Yes, any number of default and static methods. Only one abstract method is allowed.
+? Is `Comparator` a functional interface? It has `equals` too. → Yes. `equals` is a public method of `Object`, so it does not count as an abstract method. `compare` is its only abstract one.
+
+## Follow-ups: Stream Basics: How a Pipeline Runs
+? Stateless vs stateful operations? → Stateless ones (`filter`, `map`) handle each element alone. Stateful ones (`sorted`, `distinct`) need to see other elements, so they buffer data and are costlier, especially in parallel.
+
+## Follow-ups: Stream Operations: Every Method With an Example
+? takeWhile vs filter? → `filter` checks every element. `takeWhile` keeps elements only until the first one fails, then stops the stream.
+
+## Follow-ups: The Collectors Class
+? How do you get the count of employees in each department? → `emps.stream().collect(Collectors.groupingBy(Employee::dept, Collectors.counting()))`, which returns a `Map<String, Long>`.
+? How do you keep the order of groups? → Use the three-argument `groupingBy` with `LinkedHashMap::new` (first-seen order) or `TreeMap::new` (sorted keys). The default is a `HashMap` with no order.
+? What does mapping() do inside groupingBy? → It transforms each element before it goes into the group: `mapping(Employee::name, toList())` stores names instead of whole Employee objects.
+? What is collectingAndThen for? → Running a final function on a collector's result, such as unwrapping the `Optional` from `maxBy` or making a list unmodifiable.
+
+## Follow-ups: Parallel Streams, Pitfalls & Performance
+? Does `peek` always run? → No. It runs only for elements the pipeline actually processes, and some terminal operations can skip it (for example `count()` on a sized source). Use it for debugging only.

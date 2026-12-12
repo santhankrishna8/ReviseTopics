@@ -31,6 +31,12 @@ o.a();                  // 1
 const f = o.a; f();     // undefined (lost this)   |   f.call({ n: 9 })  // 9
 ```
 - Rules: method call -> the object; plain call -> `undefined` (strict); `new` -> new object; `call/apply/bind` -> explicit.
+? Arrow function vs normal function? → Arrow functions are shorter, have no own `this`, `arguments` or `prototype`, and cannot be used with `new`. That makes them ideal for callbacks inside classes, but wrong for object methods that need `this`.
+? What are higher-order functions? → Functions that take or return functions: `map`, `filter`, `reduce`, `setTimeout`, and any function factory.
+? Function declaration vs function expression? → Declarations are hoisted with their body. Expressions are created when that line runs and follow the variable's hoisting rules.
+? What is a pure function? → One whose output depends only on its inputs and has no side effects, so it is predictable, testable and cacheable.
+? What does an async function return? → Always a Promise: resolved with the returned value, or rejected with the thrown error.
+? What is a pure function and immutability, and why do frameworks care? → Pure functions have no side effects and immutable updates create new objects instead of mutating, so frameworks can detect changes with cheap reference comparisons.
 ! Arrow functions have no own `this`, `arguments` or `new`.
 
 ## Closures
@@ -40,6 +46,9 @@ const counter = () => { let c = 0; return () => ++c; };
 const next = counter(); next(); next();   // 1, 2
 ```
 - Uses: private state, factories, memoization, debounce, currying. Risk: memory held by long-lived closures.
+? What is a closure? → A function that remembers the variables of the scope where it was created, even after that scope has finished. `function counter() { let c = 0; return () => ++c; }`: each returned function keeps its own `c`. Used for private state, factories, debounce and memoize.
+? Can closures cause memory leaks? → Yes, if a long-lived function (listener, timer, cache) captures large objects that are no longer needed. Remove listeners and clear timers.
+? Do closures capture values or variables? → Variables (bindings). If the variable changes later, the closure sees the new value.
 ! Closure = function + the scope it was born in.
 
 ## Hoisting, Scope Chain
@@ -84,11 +93,13 @@ const a = { n: { v: 1 } };
 const s = { ...a };  s.n.v = 2;        // a.n.v is 2 as well (shared)
 const d = structuredClone(a);          // deep copy (no functions)
 ```
+? Shallow copy vs deep copy? → A shallow copy (`{...obj}`, `Object.assign`, `[...arr]`) copies only the top level; nested objects are still shared. A deep copy duplicates everything: `structuredClone(obj)` (modern), or `JSON.parse(JSON.stringify(obj))`, which loses dates, functions and undefined.
 ! `JSON.parse(JSON.stringify(x))` drops functions, `undefined` and dates; use `structuredClone`.
 
 ## ES Modules
 - `export const x`, `export default fn`; `import { x } from './a.js'`, `import fn from './a.js'`, dynamic `await import('./a.js')`.
 - Modules are singletons, strict mode, and live bindings. CommonJS: `require` / `module.exports`.
+? What is `this` at the top level of an ES module? → `undefined`. In a classic browser script it is `window`.
 ! One file, one module scope.
 
 ### Async
@@ -101,6 +112,8 @@ setTimeout(() => console.log(2));
 Promise.resolve().then(() => console.log(3));
 console.log(4);                      // 1 4 3 2
 ```
+? What is the event loop? → JavaScript runs on one thread with a call stack. Slow work (timers, HTTP, events) is handed to the browser or Node; when it finishes, its callback waits in a queue. Whenever the stack is empty, the event loop first runs all microtasks (promise callbacks, `queueMicrotask`), then one macrotask (`setTimeout`, events), then lets the browser render, and repeats.
+? How does `async/await` relate to the event loop? → `await` suspends the function and schedules its continuation as a microtask when the awaited promise settles, letting other work run meanwhile.
 ! Sync code, then all microtasks, then the next timer.
 
 ## Promises & async/await
@@ -111,6 +124,7 @@ const first = await Promise.race([p1, p2]);              // first to settle
 try { await risky(); } catch (e) { handle(e); } finally { cleanup(); }
 ```
 - `await` in a loop runs **sequentially**; use `Promise.all(items.map(...))` for parallel. An `async` function always returns a promise.
+? What is async/await? → Syntax over promises that reads like synchronous code. An `async` function always returns a promise; `await` pauses that function until the promise settles, without blocking the thread. Handle errors with try/catch. Run independent calls in parallel with `await Promise.all([a(), b()])`.
 ! Forgetting `await` gives you a Promise, not the value.
 
 ## Debounce & Throttle
@@ -118,6 +132,7 @@ try { await risky(); } catch (e) { handle(e); } finally { cleanup(); }
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 ```
 - **Debounce:** run after the user stops (search box). **Throttle:** at most once per interval (scroll).
+? Debounce vs throttle? → Debounce waits until calls stop for N ms, then runs once: search-as-you-type. Throttle runs at most once every N ms during continuous calls: scroll or resize handlers. In Angular, RxJS has `debounceTime` and `throttleTime`.
 ! Debounce = wait for quiet; throttle = steady drip.
 
 ## Fetch & Errors
@@ -157,6 +172,8 @@ localStorage.setItem("k", JSON.stringify(obj));   JSON.parse(localStorage.getIte
 
 ## Workers
 - **Web Worker:** a background thread (no DOM) via `postMessage`, for heavy computation. **Service Worker:** a network proxy for offline, caching, push. **SharedWorker** shares between tabs.
+? Web Worker vs Service Worker? → A Web Worker runs heavy computation off the main thread for a page. A Service Worker is a network proxy with its own lifecycle, enabling offline caching, push and background sync, and lives beyond a single page.
+? Can a Web Worker access the DOM? → No. It communicates with the page via postMessage, and the page updates the DOM.
 ! Heavy CPU work goes to a worker so the UI stays smooth.
 
 ## AbortController, Observers & Other APIs
@@ -213,3 +230,146 @@ function retry(fn, n) { return fn().catch(e => n > 0 ? retry(fn, n - 1) : Promis
 ? How does `this` work? → It depends on the call site: object for method calls, undefined for plain calls in strict mode, the new object for `new`, explicit for `call/apply/bind`; arrows inherit it lexically.
 ? Promise.all vs allSettled? → `all` rejects as soon as one rejects; `allSettled` waits for all and reports each outcome.
 ? What is prototypal inheritance? → Objects delegate missing property lookups to their prototype, forming a chain ending in `null`.
+
+### Interview Follow-ups
+
+## Follow-ups: JavaScript
+? What is hoisting? → Declarations are processed before the code runs, as if moved to the top of their scope. Function declarations are fully hoisted (callable before they appear); `var` is hoisted as `undefined`; `let`, `const` and classes are hoisted but throw a ReferenceError before the declaration line.
+? == vs ===? → `===` compares value and type with no conversion: `1 === '1'` is false. `==` converts types first: `1 == '1'` is true, `0 == ''` is true, `null == undefined` is true. Always use `===`.
+? null vs undefined? → `undefined` means a variable was declared but not assigned, a missing property, or a function with no return value. `null` is an intentional "no value" you assign. `typeof undefined` is `'undefined'`, while `typeof null` is `'object'` (a famous old bug).
+? What are the primitive types? → string, number, bigint, boolean, undefined, null and symbol. Everything else (objects, arrays, functions) is an object, passed by reference.
+? call vs apply vs bind? → All set `this`. `call(obj, a, b)` invokes now with separate arguments; `apply(obj, [a, b])` invokes now with an array; `bind(obj)` returns a new function with `this` fixed, to call later.
+? map vs filter vs reduce vs forEach? → `map` returns a new array with each element transformed. `filter` returns a new array of the elements that pass a test. `reduce` folds the array into one value (a sum, an object). `forEach` just runs a function for each element and returns `undefined`.
+? What is a Promise? What are its states? → An object for a value that will arrive later. States: pending, fulfilled (resolved with a value) or rejected (with an error). Chain with `.then`, `.catch` and `.finally`. Combinators: `Promise.all` (all succeed, or the first failure), `allSettled` (wait for all), `race` (first to settle), `any` (first success).
+? Spread vs rest? → Same `...` syntax. Spread expands: `[...a, ...b]`, `{...user, name: 'x'}`, `fn(...args)`. Rest collects: `function sum(...nums)` and `const [first, ...others] = list`.
+? What is the prototype chain? → Every object has a hidden link (`[[Prototype]]`) to another object. Looking up a missing property walks up that chain to `Object.prototype`. Classes are syntax over this: methods live on the class's prototype and are shared by all instances.
+? Event bubbling, capturing and delegation? → An event travels down from the window to the target (capturing), then back up (bubbling); listeners run in the bubbling phase by default. `stopPropagation()` stops it. Delegation means one listener on a parent handles events for many children by checking `event.target`, which suits long or dynamic lists.
+? localStorage vs sessionStorage vs cookies? → localStorage holds about 5 MB of strings per origin and survives browser restarts. sessionStorage is the same but per tab, cleared when the tab closes. Cookies are small (about 4 KB), sent to the server with every request, can expire, and can be `HttpOnly` (unreadable by JavaScript), which makes them the safer place for auth tokens.
+? Which values are falsy? → `false`, `0`, `-0`, `0n`, `''`, `null`, `undefined` and `NaN`. Everything else is truthy, including `'0'`, `[]` and `{}`.
+? setTimeout(fn, 0) vs Promise.resolve().then(fn): which runs first? → The promise callback. It is a microtask, and all microtasks run before the next macrotask such as a timer.
+? What is callback hell? → Deeply nested callbacks for sequential async steps, hard to read and handle errors in. Promises and async/await flatten it.
+? What are ES6 (ES2015) features? → let and const, arrow functions, classes, template literals, destructuring, spread and rest, default parameters, modules (import/export), promises, Map and Set, Symbol, iterators and generators. Later versions added async/await, optional chaining `?.` and nullish coalescing `??`.
+
+## Follow-ups: How JavaScript Runs
+? Is JavaScript single-threaded? → The language executes on one thread with one call stack, but the host provides asynchronous APIs and the event loop, and you can create real threads with Web Workers or Node worker_threads.
+? Is JavaScript interpreted or compiled? → Modern engines interpret bytecode first and JIT-compile hot code to optimised machine code at runtime, so it is both.
+? `defer` vs `async`? → Both download without blocking parsing. `defer` executes after parsing in document order. `async` executes as soon as downloaded, in any order.
+? What does strict mode change? → Throws on implicit globals and silent failures, makes `this` undefined in plain function calls, and bans some confusing syntax. Modules and classes are strict by default.
+? Is `setTimeout` part of JavaScript? → No. It is a host (Web or Node) API. The language itself has no timers, DOM or network.
+? What is ECMAScript? → The language specification (ECMA-262) that JavaScript implements. TC39 adds features through a staged proposal process, with a new edition each year.
+
+## Follow-ups: Types, Coercion & Equality
+? `==` vs `===`? → `===` compares without type conversion. `==` converts operands to a common type first, with surprising rules, so prefer `===` (except the `x == null` idiom).
+? Why is `typeof null` "object"? → A bug from the first implementation, where null's type tag matched objects. It cannot be fixed without breaking the web.
+? How do you check for NaN? → `Number.isNaN(x)` or `Object.is(x, NaN)`. NaN is the only value not equal to itself.
+? Why is `0.1 + 0.2 !== 0.3`? → Numbers are binary floating point, which cannot represent 0.1 and 0.2 exactly, so the sum carries a tiny rounding error.
+
+## Follow-ups: Variables, Scope & Hoisting
+? What is the temporal dead zone? → The period between entering a scope and the `let`/`const`/`class` declaration line, during which accessing the variable throws a ReferenceError.
+? What is lexical scope? → Variable visibility determined by where code is written. Inner functions can access variables of outer functions.
+? Why does the `var` loop print 3 3 3? → There is one function-scoped `i` shared by all callbacks; when they run, the loop has finished and `i` is 3. `let` creates a new binding per iteration.
+? Is a `const` object immutable? → No. Only the binding is constant. Use `Object.freeze` (shallow) or immutable update patterns.
+
+## Follow-ups: Control Flow, Loops & Error Handling
+? `for...in` vs `for...of`? → `for...in` walks enumerable string keys of an object, including inherited ones. `for...of` walks the values produced by an iterable such as an array, string, Map or Set.
+? Why can you not `break` out of `forEach`? → `forEach` calls your function for every element; `break` is only valid in loop statements, and returning from the callback only ends that one call. Use `for...of`, `some` or `every`.
+? What comparison does `switch` use? → Strict equality (`===`), so `switch ("1")` does not match `case 1`.
+? What happens if you forget `break` in a switch case? → Execution falls through into the following case bodies until a `break`, `return` or the end of the switch.
+? Does `finally` run if `try` returns? → Yes. It runs before the function actually returns; if `finally` itself returns, that value replaces the original one.
+? Why throw `Error` objects instead of strings? → Error objects carry a stack trace, a name and a message, support `cause` chaining and `instanceof` checks; strings carry none of that.
+? Name common built-in error types. → TypeError, ReferenceError, RangeError, SyntaxError, plus URIError, EvalError and AggregateError.
+? Why does `try/catch` not catch an error thrown inside `setTimeout`? → The callback runs later on a fresh call stack after the try block has finished. Handle errors inside the callback or use promises with await.
+
+## Follow-ups: Functions
+? What is an IIFE? → A function expression executed immediately, used to create a private scope and avoid polluting globals.
+? What is currying? → Converting a function of several arguments into a sequence of functions that each take one argument, which enables partial application and reuse.
+? Rest parameters vs `arguments`? → Rest parameters give a real array of only the remaining arguments and work in arrow functions. `arguments` is an array-like object of all arguments and is not available in arrows.
+? When do default parameters apply? → When the argument is `undefined` (missing or explicitly undefined), not when it is `null`.
+
+## Follow-ups: Arrays & Objects
+? `map` vs `forEach`? → `map` returns a new array of transformed values. `forEach` returns undefined and is only for side effects. Neither can break early; use `for...of` or `some` for that.
+? Why does `[10, 1, 3].sort()` give `[1, 10, 3]`? → Without a comparator, elements are converted to strings and sorted lexicographically. Pass `(a, b) => a - b`.
+? `slice` vs `splice`? → `slice` returns a shallow copy of a portion without changing the array. `splice` removes and/or inserts items in place and returns the removed items.
+? How do you deep clone an object? → `structuredClone(obj)`. JSON round-tripping works only for plain JSON data and loses types.
+? `Object.freeze` vs `const`? → `const` prevents reassigning the variable. `Object.freeze` prevents changing the object's own properties (shallowly).
+? Map vs plain object? → Map accepts any key type, keeps insertion order, has `size`, is directly iterable and is optimised for frequent additions and removals. Objects suit fixed, string-keyed records and JSON.
+? How do you remove duplicates from an array? → `[...new Set(arr)]` for primitives; for objects, use a Map keyed by an id.
+
+## Follow-ups: Closures
+? Give practical uses of closures. → Private state (counters, module pattern), factories, memoisation, once, debounce and throttle, event handlers and callbacks that remember context.
+
+## Follow-ups: this, call, apply & bind
+? How is `this` determined? → By the call site: `new` gives the new object, `call`/`apply`/`bind` give the specified object, a method call gives the object before the dot, and a plain call gives undefined (strict) or the global object. Arrow functions use the enclosing scope's `this`.
+? Why does `this` become undefined in a callback? → The method is passed as a plain function reference, so it is later called without an object (default binding). Bind it or wrap it in an arrow.
+? What is `this` inside a class method used as an event handler? → Undefined (classes are strict) unless bound, because the handler is called without the instance. Use a class field arrow or bind in the constructor.
+
+## Follow-ups: Prototypes & Classes
+? `__proto__` vs `prototype`? → `__proto__` (or `Object.getPrototypeOf`) is an object's actual prototype link. `prototype` is a property of constructor functions that becomes the prototype of instances created with `new`.
+? What does the `new` keyword do? → Creates an object linked to the constructor's prototype, runs the constructor with `this` set to it, and returns it (unless the constructor returns another object).
+? Are classes in JS real classes? → They are syntax over prototype-based constructors, with extra rules (strict mode, no call without new, private fields, TDZ).
+? How do you create truly private fields? → `#name` private class fields (or closures). Underscore-prefixed names are only a convention.
+? How does `instanceof` work? → It checks whether the constructor's `prototype` object appears anywhere in the object's prototype chain.
+? What is `Object.create(null)` used for? → Creating a dictionary object with no prototype, so it has no inherited keys like `toString`.
+
+## Follow-ups: DOM & Events
+? What is event delegation? → Handling events for many children with one listener on a common ancestor, identifying the child via `event.target.closest(...)`. It saves memory and covers dynamically added elements.
+? `target` vs `currentTarget`? → `target` is the element where the event originated. `currentTarget` is the element whose listener is currently running.
+? `stopPropagation` vs `preventDefault`? → `stopPropagation` stops the event moving to other elements. `preventDefault` cancels the browser's default behaviour for the event.
+? `innerHTML` vs `textContent`? → `innerHTML` parses a string as HTML, which allows XSS if it contains user input. `textContent` sets plain text safely and is faster.
+? What causes reflow and how do you minimise it? → Changes to layout-affecting properties and reading layout values after writes. Batch reads and writes, use classes instead of many style changes, use fragments, and animate transform and opacity.
+? `querySelectorAll` vs `getElementsByClassName`? → `querySelectorAll` returns a static NodeList snapshot. `getElementsByClassName` returns a live HTMLCollection that updates as the DOM changes.
+
+## Follow-ups: Async I: Callbacks & Promises
+? What is a Promise? → An object representing the eventual result of an asynchronous operation, in one of three states: pending, fulfilled or rejected. Settled promises never change.
+? `Promise.all` vs `allSettled` vs `race` vs `any`? → `all` resolves with all results or rejects on the first rejection. `allSettled` waits for every promise and reports each outcome. `race` settles with the first to settle. `any` resolves with the first success and rejects only if all fail.
+? What is callback hell and how do promises fix it? → Deeply nested callbacks with repeated error handling. Promises flatten the flow into a chain with one `catch`, and give a guaranteed single resolution.
+? Does `fetch` reject on a 404? → No. It resolves with a Response whose `ok` is false. It only rejects on network failure or abort.
+? Is the Promise executor synchronous? → Yes, it runs immediately during `new Promise`. Only the `then`/`catch` callbacks run asynchronously as microtasks.
+? What happens if you return a value from `catch`? → The chain recovers: the promise returned by `catch` fulfils with that value.
+? How do you implement a timeout for a promise? → `Promise.race([work, timeoutPromise])`, or use `AbortSignal.timeout(ms)` with fetch.
+
+## Follow-ups: Async II: async/await & Patterns
+? How do you run two awaits in parallel? → Start both promises first and await `Promise.all([p1, p2])`, instead of awaiting them one after the other.
+? Why does `await` inside `forEach` not work as expected? → `forEach` ignores the promises its callback returns, so it does not wait. Use `for...of` or `Promise.all` with `map`.
+? How do you cancel a fetch? → Pass `signal` from an `AbortController` and call `abort()`, or use `AbortSignal.timeout(ms)`.
+? How would you limit concurrency to 5 requests at a time? → A worker pool: start 5 async workers that pull the next index from a shared counter until the list is done, then `Promise.all` the workers.
+
+## Follow-ups: The Event Loop
+? Microtasks vs macrotasks? → Microtasks (promise reactions, queueMicrotask, MutationObserver) run right after the current task, all of them, before rendering. Macrotasks (setTimeout, events, I/O) run one per loop iteration.
+? Why does a resolved promise callback run before `setTimeout(fn, 0)`? → Promise callbacks are microtasks, drained before the loop moves on to the next macrotask such as a timer.
+? What is `process.nextTick`? → A Node queue processed before the promise microtask queue, after the current operation. Overusing it can starve I/O.
+? How do you keep the UI responsive during heavy computation? → Split work into chunks that yield back to the event loop, or run it in a Web Worker.
+? When does `requestAnimationFrame` run? → Once per frame, before the browser paints, after tasks and microtasks, which makes it ideal for animations.
+
+## Follow-ups: ES6+ Features & Modules
+? `??` vs `||`? → `??` returns the right side only when the left is null or undefined. `||` returns it for any falsy left side, which wrongly replaces 0, empty strings and false.
+? What is optional chaining? → `?.` stops evaluation and returns undefined if the value before it is null or undefined, avoiding "cannot read property of undefined" errors.
+? Map vs WeakMap? → Map holds keys strongly, accepts any key type and is iterable. WeakMap only accepts object keys, holds them weakly so they can be garbage collected, and is not iterable.
+? What is a Symbol used for? → Unique property keys that cannot collide with other keys, and well-known symbols that hook into language behaviour like iteration.
+? ESM vs CommonJS? → ESM is static (import/export), asynchronous, supports tree shaking and live bindings. CommonJS uses synchronous require and module.exports, evaluated at runtime with copied values.
+? What is tree shaking? → Removing unused exports at build time, possible because ESM imports and exports are statically analysable.
+? What makes an object iterable? → A `[Symbol.iterator]` method that returns an iterator object with a `next()` method returning `{ value, done }`.
+
+## Follow-ups: Memory Management
+? How does garbage collection work in JavaScript? → Engines use reachability-based mark-and-sweep: everything reachable from roots (globals, stack, closures) survives, the rest is freed. V8 adds generations: a fast scavenger for young objects and mark-compact for old ones.
+? Name common causes of memory leaks. → Forgotten timers, unremoved event listeners, detached DOM nodes still referenced, closures holding big data, unbounded caches, accidental globals and unsubscribed observables.
+? Can circular references leak? → Not with mark-and-sweep: unreachable cycles are collected. (Old IE reference-counted DOM objects did leak.)
+? What is a detached DOM node? → An element removed from the document but still referenced by JavaScript, so it and its subtree stay in memory.
+? When would you use a WeakMap? → To associate data with objects (DOM nodes, instances) without preventing their garbage collection, such as caches or private data.
+? How do you debug a memory leak? → Reproduce with a repeated action, compare heap snapshots in DevTools, inspect growing objects and their retainer paths, then remove the lingering reference.
+
+## Follow-ups: Browser Storage, Cookies & Workers
+? Where should you store an auth token? → Preferably in an HttpOnly, Secure, SameSite cookie (with CSRF protection) so XSS cannot read it. localStorage is readable by any injected script.
+? What does SameSite do? → It controls whether cookies are sent on cross-site requests: Strict never, Lax only on top-level navigations, None always (requires Secure). It mitigates CSRF.
+? When would you use IndexedDB? → For large or structured client-side data, offline-first apps, files and blobs, or anything that needs indexes and transactions without blocking the main thread.
+? What is the `storage` event? → An event fired in other same-origin tabs or frames when localStorage changes, used to sync state across tabs.
+
+## Follow-ups: Rapid-Fire & Coding Round
+? What is the difference between synchronous and asynchronous code in JS? → Synchronous code runs line by line and blocks until done. Asynchronous code starts an operation, continues, and handles the result later via callbacks, promises or async/await scheduled by the event loop.
+? Explain `null`, `undefined` and undeclared. → undefined is a declared variable or missing property without a value. null is an assigned empty value. Undeclared means never declared; reading it throws a ReferenceError.
+? What is the difference between shallow and deep equality? → Shallow (`===` on objects) compares references. Deep equality compares structure and values recursively.
+? What is event delegation and why is it useful in frameworks? → One listener on a parent handles events from many children via bubbling. React, for example, attaches listeners at the root and dispatches synthetic events.
+? How do you prevent XSS in a JS app? → Never insert untrusted HTML (use textContent or framework escaping), sanitise when HTML is required (DOMPurify), use a Content Security Policy, and keep tokens in HttpOnly cookies.
+? What is CORS? → A browser mechanism where the server uses Access-Control-Allow-* headers to permit cross-origin requests. Non-simple requests trigger a preflight OPTIONS request.
+? What are polyfills and transpilers? → A polyfill implements a missing API at runtime (for example Promise in old browsers). A transpiler (Babel, TypeScript, esbuild) rewrites newer syntax into older syntax.
+? How would you improve a slow page? → Measure first (Lighthouse, Performance panel). Then reduce and split bundles, lazy-load, defer scripts, optimise images, avoid layout thrashing and long tasks, cache with HTTP and Service Workers, and move heavy work to workers.

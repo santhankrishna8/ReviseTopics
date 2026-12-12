@@ -10,6 +10,11 @@ greet('Ann');      // OK
 // greet(42);      // compile error: number is not a string
 ```
 - Created by Microsoft (2012). Used by Angular (required), most React/Node projects. TS 7 (2026) rewrote the compiler in Go, ~10x faster.
+? What access modifiers does TypeScript have? → `public` (default), `private` (only inside the class, checked at compile time), `protected` (the class and its subclasses), and `readonly`. JavaScript's `#field` is truly private at runtime. Constructor shorthand: `constructor(private http: HttpClient) {}` declares and assigns the field.
+? Does TypeScript run in the browser? → No. Browsers run JavaScript. TS is compiled (transpiled) to JS first, or types are stripped by tools like esbuild, swc or the runtime.
+? Why does TypeScript not catch bad API data? → Types do not exist at runtime. External data must be validated at runtime, for example with Zod.
+? What are the benefits of TypeScript? → Early error detection, better tooling (autocomplete, refactoring), self-documenting code, and safer large-scale collaboration. It does not change runtime behaviour or validate data at runtime.
+? How do TypeScript and Angular work together at build time? → The Angular compiler (AOT) type checks both TypeScript and templates (with `strictTemplates`), then emits JavaScript and optimised template code.
 ! TypeScript = JavaScript with a spell-checker for types.
 
 ## TypeScript vs JavaScript
@@ -17,6 +22,8 @@ greet('Ann');      // OK
 - **Example:** a typo `user.nmae` silently gives `undefined` in JavaScript at runtime; TypeScript flags "Property 'nmae' does not exist" while you type.
 - **TS benefits:** catches bugs early (typos, wrong arguments, `undefined` access), autocomplete and safe refactoring, self-documenting code, scales to big teams.
 - **Costs:** a build step, learning the type system. Types are **erased**: at runtime it's just JS.
+? What is TypeScript? Why use it over JavaScript? → A superset of JavaScript by Microsoft that adds static types. It compiles (transpiles) to plain JavaScript, and the types are removed at runtime. It catches errors at compile time, gives autocomplete and safe refactoring, and documents the code. Every JavaScript program is valid TypeScript.
+? How do you migrate a JavaScript project to TypeScript? → Add `tsconfig` with `allowJs` and `checkJs` off, rename files gradually, start with loose settings and tighten (`noImplicitAny`, then `strict`), add types for public APIs first, and add `@types` packages.
 ! JS finds the bug in production; TS finds it while you type.
 
 ## Type Annotation vs Type Inference
@@ -32,6 +39,7 @@ let names: string[] = ['Ann', 'Bob'];
 let entry: [string, number] = ['age', 30];    // tuple: fixed positions
 let id: number | string = 42;                 // union: either type
 ```
+? What are the basic types? → `string`, `number`, `boolean`, `bigint`, `symbol`, `null`, `undefined`, arrays (`number[]` or `Array<number>`), tuples (`[string, number]`), `object`, enums, and the special types `any`, `unknown`, `never` and `void`.
 ! Primitives + arrays + tuples + the four special ones (any, unknown, void, never).
 
 ## any vs unknown vs never vs void
@@ -44,6 +52,7 @@ function fail(msg: string): never { throw new Error(msg); }
 function log(msg: string): void { console.log(msg); }
 ```
 - Use `unknown` for API responses and caught errors instead of `any`.
+? any vs unknown vs never vs void? → `any` turns type checking off: anything goes, avoid it. `unknown` also accepts anything, but you must narrow it (`typeof x === 'string'`) before using it: the safe `any`. `void` means a function returns nothing useful. `never` means a value that can never happen: a function that always throws, or the leftover case after exhaustive checks.
 ! any = no seatbelt; unknown = seatbelt you must buckle before driving.
 
 ## Union, Intersection & Literal Types
@@ -64,6 +73,7 @@ enum Direction { Up, Down }          // Direction.Up = 0, Direction[0] = 'Up'
 type Dir = 'up' | 'down';            // modern, lighter alternative
 ```
 - Modern projects often prefer unions or `as const` objects; enums remain common in Angular codebases.
+? What are enums? Enum vs union of literals? → `enum Role { Admin, User }` creates a named set of constants, numeric by default or string enums (`Admin = 'ADMIN'`). Enums generate runtime code. A union of string literals (`type Role = 'ADMIN' | 'USER'`) is lighter, needs no runtime object, and is often preferred.
 ! Enum = a real object you ship; union = a label checked only by the compiler.
 
 ### Objects, Interfaces & Types
@@ -79,6 +89,8 @@ interface User {
 }
 interface Admin extends User { role: 'admin' }   // extend
 ```
+? interface vs type? → Both describe object shapes. An interface can be extended with `extends` and reopened (declaration merging), and is preferred for object contracts and classes to implement. A `type` alias can also name unions, intersections, tuples, primitives and mapped or conditional types: `type Status = 'open' | 'closed'`. Either is fine for plain objects; be consistent.
+? What is the difference between `type` and `interface` once more, briefly? → Interfaces merge and suit object contracts and class implementation. Types express unions, tuples, mapped and conditional types.
 ! An interface is a contract: "any object with these fields fits".
 
 ## Type Alias
@@ -88,6 +100,7 @@ type Point = { x: number; y: number };
 type Status = 'loading' | 'success' | 'error';
 type Handler = (event: string) => void;
 ```
+? Can a class implement a type alias? → Yes, if the alias resolves to an object type (not a union).
 ! type = a nickname for any type.
 
 ## interface vs type
@@ -111,6 +124,7 @@ const c: Config = { apiUrl: '/api' };
 const t = c.timeout ?? 5000;    // optional, so provide a default
 ```
 - `readonly` is compile-time only and **shallow** (nested objects can still change).
+? What are optional and readonly properties? → `email?: string` may be missing (its type includes `undefined`). `readonly id: number` cannot be reassigned after creation. `Readonly<T>` makes every property readonly.
 ! `?` = may be missing; `readonly` = look, don't touch.
 
 ## Index Signatures & Record
@@ -130,6 +144,8 @@ const q: Point = p;               // OK: p has at least x and y
 // const r: Point = { x: 1, y: 2, z: 3 };   // error: extra property on a fresh literal
 ```
 - **vs Java/C#** (nominal typing): there, a class must explicitly declare `implements`.
+? How does TypeScript compare types: structurally or by name? → Structurally ("duck typing"): any object with the required properties fits, whatever it is called. A class instance fits an interface it never names in `implements`, as long as the shapes match.
+? What is structural typing? → Compatibility depends on shape. Consequence: different named types with the same shape are interchangeable, which is why branded types exist when you need nominal behaviour.
 ! "If it walks like a duck and quacks like a duck, it's a duck."
 
 ## Intersections & Conflicts
@@ -147,6 +163,7 @@ type Mode = typeof cfg.mode;                                    // "dark"
 function f(a: readonly number[], o: Readonly<{ x: number }>) {}
 ```
 - `readonly` is compile-time only; use `Object.freeze` for runtime.
+? `readonly` vs `const`? → `const` prevents reassigning a variable. `readonly` prevents reassigning a property. Neither makes nested objects immutable.
 ! `as const` turns widened types into exact literals.
 
 ### Functions
@@ -161,6 +178,8 @@ add(1);          // 11
 add(1, 2, 3, 4); // 10
 const square = (n: number): number => n * n;   // arrow function
 ```
+? Arrow vs regular function in TS? → Same typing. Arrow functions capture `this` lexically, which avoids many `this` typing problems in callbacks and classes.
+? How do you type a function that returns different types by input? → Overloads, or a generic with a conditional return type.
 ! Inputs typed, output typed: the function's contract.
 
 ## Function Overloads
@@ -173,6 +192,7 @@ function parse(v: string | number): number | string {
 }
 const n = parse('42');    // typed as number
 ```
+? Function overloads vs union types? → Use a union when one implementation handles any of them and the return type does not depend on the input. Use overloads when each input type maps to a different return type.
 ! Several doors (signatures), one room (implementation).
 
 ## Async Functions & Promises
@@ -224,6 +244,7 @@ new Square(3).describe();    // "Area: 9"
 > A **decorator** is a function applied with `@` to a class, method or property to **add behaviour or metadata** without changing its code.
 - **Example:** Angular's `@Component({...})`, `@Injectable()`, `@Input()` are decorators that tell Angular how to treat a class.
 - Angular uses the older `experimentalDecorators`; TS 5 added standard decorators.
+? What are decorators? → Functions applied with `@` to classes, methods, properties or parameters that add metadata or behaviour. Angular is built on them: `@Component`, `@Injectable`, `@Input`, `@HostListener`.
 ! A decorator is a label stuck on a class that tells a framework what to do with it.
 
 ### Generics
@@ -239,6 +260,9 @@ class Box<T> { constructor(public value: T) {} }
 new Box<number>(5).value;       // number
 ```
 - **vs `any`:** `any` loses the type; generics keep it.
+? What are generics? → Type parameters that make code reusable while keeping types: `function first<T>(items: T[]): T { return items[0]; }` returns a `number` for `number[]`. Angular uses them everywhere: `http.get<User[]>(url)`, `signal<string>('')`. Constraints limit them: `<T extends { id: number }>`.
+? What problem do generics solve? → They let one function, class or type work with many types while keeping exact type information, avoiding both duplication and `any`.
+? Generic constraint example? → `function len<T extends { length: number }>(x: T) { return x.length; }` accepts strings, arrays or any object with `length`.
 ! A generic is a form with a blank: "a list of ___", filled in when used.
 
 ## Generic Constraints & keyof
@@ -265,6 +289,7 @@ interface Fish { swim(): void }
 interface Bird { fly(): void }
 function isFish(p: Fish | Bird): p is Fish { return 'swim' in p; }   // custom guard
 ```
+? What is type narrowing? What are type guards? → TypeScript narrows a broad type to a specific one inside a check. Built-in guards: `typeof x === 'string'`, `x instanceof Date`, `'email' in user`, equality and truthiness checks. A custom guard returns a type predicate: `function isAdmin(u: User): u is Admin { return u.role === 'admin'; }`.
 ! Each `if` is a filter: past it, TypeScript knows exactly what you have.
 
 ## Discriminated Unions
@@ -283,6 +308,7 @@ function render(s: State) {
 }
 ```
 - Add a `default` that assigns to `never` to make the compiler flag any unhandled new case.
+? What is a discriminated union? → A union whose members share a literal field: `type Shape = { kind: 'circle'; r: number } | { kind: 'square'; side: number }`. A `switch (s.kind)` narrows each case, and a `never` check in `default` makes the compiler warn you when a new case is added.
 ! The tag is a name badge: read it and you know who you're talking to.
 
 ## Optional Chaining & Nullish Coalescing
@@ -318,6 +344,7 @@ type Roles = Record<'admin' | 'user', string[]>;
 type R = ReturnType<() => number>;     // number
 ```
 - Also `Exclude`, `Extract`, `NonNullable`, `Parameters`, `Awaited`.
+? What are utility types? Name some. → Built-in type transformers. `Partial<T>` (all optional, e.g. for update payloads), `Required<T>`, `Readonly<T>`, `Pick<T, 'id' | 'name'>`, `Omit<T, 'password'>`, `Record<string, number>` (a dictionary), `ReturnType<typeof fn>`, `Parameters<typeof fn>`, `NonNullable<T>`, `Awaited<T>`.
 ! Partial = all optional, Pick = keep, Omit = drop, Record = build a map type.
 
 ## Mapped & Conditional Types
@@ -329,6 +356,7 @@ type A = IsString<'hi'>;    // 'yes'
 type B = IsString<42>;      // 'no'
 ```
 - `infer` captures part of a type: `T extends Promise<infer V> ? V : T` unwraps a promise.
+? What are mapped and conditional types? → Mapped types transform every property: `type Optional<T> = { [K in keyof T]?: T[K] }` (how `Partial` is built). Conditional types choose a type by a condition: `T extends string ? 'text' : 'other'`, with `infer` to extract parts, as in `ReturnType`.
 ! Mapped = a for-loop over keys; conditional = an if/else for types.
 
 ## satisfies & as const
@@ -339,6 +367,7 @@ routes.home;                        // still known as a key (autocomplete works)
 const roles = ['admin', 'user'] as const;
 type Role = (typeof roles)[number]; // 'admin' | 'user'
 ```
+? What does satisfies do? → `const config = { port: 8080 } satisfies Config` checks the value against the type but keeps the more precise inferred type, unlike `: Config`, which widens it.
 ! satisfies = "check me, but don't rename me"; as const = "freeze me exactly as written".
 
 ## Iterators, Generators & Handy Patterns
@@ -365,6 +394,7 @@ function assertNever(x: never): never { throw new Error(); }                  //
 - **Example:** with `strictNullChecks`, `document.getElementById('x').focus()` is an error ("possibly null"), forcing a safe `?.focus()`.
 - `strict` includes `noImplicitAny` (no silent `any`) and `strictNullChecks` (`null`/`undefined` must be handled), among others. Always enable it.
 - Other key options: `target`, `module`, `outDir`, `paths` (import aliases), `noUncheckedIndexedAccess`.
+? What does strict mode turn on? → `"strict": true` in tsconfig enables `strictNullChecks` (null must be handled), `noImplicitAny`, `strictPropertyInitialization`, `strictFunctionTypes` and others. Angular projects turn it on by default; always use it.
 ! strict mode = turning on all the smoke detectors.
 
 ## Setup & Commands
@@ -582,6 +612,7 @@ const nums = [1, null, 2].filter((x): x is number => x !== null);   // number[] 
 ```
 - TypeScript 5.5 **infers** simple type predicates for functions like `x => x !== null`.
 - A wrong predicate is a **lie the compiler believes**: keep the check and the claim identical.
+? Type predicate vs assertion function? → A predicate (`x is T`) returns a boolean and narrows in the true branch. An assertion function (`asserts x is T`) returns nothing, throws on failure and narrows the code after the call.
 ! `x is T` returns boolean; `asserts x is T` throws or narrows.
 
 ## this Parameter, this Types & Callbacks
@@ -963,6 +994,7 @@ TS2578  Unused '@ts-expect-error' directive                       the error it e
 - **React:** props as `type Props = {...}` or `interface`, `React.FC` is optional, `useState<User | null>(null)`, event types (`React.ChangeEvent<HTMLInputElement>`), generic components `<T,>`, discriminated unions for reducer actions, `satisfies` for config objects.
 - **Node/Express:** `@types/node`, typed `Request`/`Response<ResBody>`, module augmentation for `req.user`, validated env vars (Zod) instead of `process.env.X as string`.
 - **Shared contracts:** generate API types from **OpenAPI** or share a package between front end and back end so client and server cannot drift.
+? What is `@types/node` or `@types/react`? → Community type definitions for libraries that do not ship their own, published under the `@types` scope from DefinitelyTyped.
 ! The same few features (generics, unions, narrowing, inference) carry through every framework.
 
 ### Tricky & Quick Answers
@@ -1002,3 +1034,97 @@ const anything: {} = 42;        // {} means "any non-null value"
 - **JSON.parse / fetch().json():** return any; validate with a type guard or Zod.
 - **catch (e):** e is unknown under strict; narrow with instanceof.
 - **tsc vs esbuild/swc:** tsc checks types; the others only strip them.
+
+### Interview Follow-ups
+
+## Follow-ups: TypeScript
+? Union vs intersection types? → A union `A | B` is either A or B: `string | number`. An intersection `A & B` has everything from both: `User & Timestamps`.
+? What is type assertion? Is it safe? → `value as User` (or `<User>value`) tells the compiler "trust me, it is a User". It does not check or convert anything at runtime, so a wrong assertion causes runtime bugs. The non-null assertion `user!.name` is equally unchecked. Prefer narrowing.
+? What is an abstract class? → A class that cannot be created with `new` and may contain abstract methods without a body that subclasses must implement, plus shared concrete code. Unlike an interface, it exists at runtime and can hold implementation.
+? What is a .d.ts file? → A declaration file with only types and no code. It describes a JavaScript library to TypeScript, as the `@types/*` packages do, or publishes the types of a compiled library.
+? What do ?. and ?? do? → Optional chaining `user?.address?.city` stops and gives `undefined` if any part is null or undefined. Nullish coalescing `value ?? 'default'` uses the default only for null or undefined, unlike `||`, which also replaces `0`, `''` and `false`.
+? What are keyof and typeof in types? → `keyof User` is the union of User's property names (`'id' | 'name'`). `typeof config` takes the type of an existing value. Together: `keyof typeof config`.
+? What is a tuple? → A fixed-length array with a type per position: `let pair: [string, number] = ['age', 30]`. React's `useState` and Angular's `forkJoin` results are typical tuples.
+
+## Follow-ups: TypeScript Fundamentals & Setup
+? What does `strict: true` do? → Enables a group of strict checks (`noImplicitAny`, `strictNullChecks`, `strictFunctionTypes`, `strictPropertyInitialization`, and others) for much stronger safety.
+? Compile vs transpile? → TS "compiles" to JS, which is technically transpiling (source to source). The compiler also does type checking, which bundlers that only strip types do not.
+
+## Follow-ups: Basic Types
+? `any` vs `unknown`? → `any` disables type checking. `unknown` accepts any value but forces you to narrow (typeof, instanceof, guards) before use, so it is type-safe.
+? `void` vs `never`? → `void` is a function that completes without a useful value. `never` is a function that never completes (throws or loops forever) or an impossible type.
+? What does the `!` operator do? → Non-null assertion. It tells the compiler a value is not null or undefined, with no runtime check. A wrong guess crashes at runtime.
+? `??` vs `||`? → `??` falls back only for `null` or `undefined`. `||` falls back for any falsy value including `0`, `''` and `false`.
+? `object` vs `Object` vs `{}`? → `object` is any non-primitive. `{}` is any non-null value (including primitives). `Object` describes the wrapper type and should be avoided.
+
+## Follow-ups: Interfaces & Type Aliases
+? What is declaration merging? → Multiple `interface` declarations with the same name combine into one. It is how libraries let you augment global types such as `Window` or Express `Request`.
+? What is an index signature? → `[key: string]: T` says any number of keys of that type may exist. All named properties must be compatible with `T`.
+? Optional property vs `T | undefined`? → Optional means the key can be absent. `T | undefined` means the key must be present with a possibly undefined value.
+? Why does the excess property check not trigger sometimes? → It runs only on fresh object literals assigned directly. Passing through a variable removes "freshness".
+
+## Follow-ups: Functions
+? Optional vs default parameter? → Optional `b?: T` may be `undefined` and you handle it yourself. Default `b = value` supplies a value and the parameter is optional for callers.
+? What is contextual typing? → TypeScript infers the type of a function expression's parameters from where it is used, such as callbacks passed to `map`.
+? Why avoid the `Function` type? → It accepts any function with no parameter or return checking. Use a specific signature or generic constraint.
+? How do you type `this`? → Add a fake first parameter named `this` with the expected type. It is erased at compile time.
+? What does `Promise.all` return type look like? → A Promise of a tuple matching each input promise's result type, so destructuring is fully typed.
+
+## Follow-ups: Classes & OOP
+? `private` vs `#private`? → TS `private` is enforced only by the compiler and visible at runtime. `#private` is a JavaScript feature that is truly inaccessible outside the class at runtime.
+? What are parameter properties? → Prefixing a constructor parameter with an access modifier or `readonly` declares and assigns the field automatically.
+? `implements` vs `extends`? → `extends` inherits implementation from a class. `implements` only checks the class matches an interface shape.
+? What does `readonly` do on a class field? → It can be assigned only in the declaration or constructor, then it is read-only (compile-time).
+? What does `static` mean? → The member belongs to the class itself, not instances, and is accessed as `ClassName.member`.
+
+## Follow-ups: Generics
+? What does `T extends keyof U` mean? → T must be one of the property names of U, so indexing `U[T]` is type-safe.
+? Can you create an instance of `T`? → Not directly, since `T` is erased. Pass a constructor as a parameter (`ctor: new () => T`).
+? When do you specify the type argument explicitly? → When it cannot be inferred (no arguments to infer from) or when you want a wider or narrower type than the inferred one.
+? What are default type parameters? → A fallback used when the type argument is omitted and cannot be inferred, for example `interface Page<T = unknown>`.
+
+## Follow-ups: Narrowing & Type Guards
+? How do you do an exhaustive check? → In a `switch` default branch, assign the value to a variable of type `never`. If a variant is unhandled, the assignment fails to compile.
+? How do you handle untyped API responses? → Type the result as `unknown` and validate with a schema library or a type guard before using it. A plain `as` cast gives no runtime guarantee.
+? Why does `typeof null` matter in TS? → `typeof null` is `'object'`, so `typeof v === 'object'` also admits `null`. Check `v !== null` as well.
+? Why did narrowing stop working in my callback? → The compiler cannot guarantee the variable is not reassigned before the callback runs. Assign it to a `const` after narrowing and use that.
+
+## Follow-ups: Utility Types
+? `Pick` vs `Omit`? → `Pick` keeps the listed keys. `Omit` removes the listed keys. Choose the one with the shorter list.
+? `Exclude` vs `Omit`? → `Exclude` filters members of a **union**. `Omit` removes **properties** from an object type.
+? What is `Record` used for? → Dictionary-like objects and exhaustive maps, such as `Record<Status, string>` that forces a label for every status.
+? How do you get the type of a function's return value? → `ReturnType<typeof fn>`.
+? How would you type a PATCH body? → `Partial<Omit<Entity, 'id'>>`: every field optional, and the id cannot be changed.
+? Is `Partial` deep? → No, it is shallow. Nested objects keep their original optionality unless you write a recursive `DeepPartial`.
+? What does `Awaited` solve? → It unwraps Promise types correctly (including nested promises), which is what `await` produces.
+
+## Follow-ups: Advanced Types
+? What is a mapped type? → A type that creates a new object type by iterating over the keys of another with `[K in keyof T]`, optionally changing values, modifiers or key names.
+? What is a conditional type and what is `infer`? → A conditional type picks one of two types based on `T extends U`. `infer` introduces a type variable inside the condition to capture part of T, such as the return type of a function.
+? What is a distributive conditional type? → When the checked type is a naked type parameter, a union is split and the condition runs per member, then the results are unioned. Use `[T] extends [U]` to avoid it.
+? What are branded types for? → To prevent mixing values that share an underlying type, such as IDs, units or validated strings, by adding a phantom property.
+? What does `keyof typeof obj` give? → The union of the property names of the value `obj`.
+? How do you get a union from a const array? → Declare it `as const` and use `typeof arr[number]`.
+? When do you use template literal types? → For string patterns with structure: event names, API routes, CSS values, or deriving getter and setter names.
+
+## Follow-ups: Modules, Declarations & tsconfig
+? What does `import type` do? → It imports only a type, and the import is removed from the emitted JavaScript, avoiding unused runtime imports and circular import issues.
+? `target` vs `lib` vs `module`? → `target` is the JS syntax level you emit. `lib` sets which built-in APIs the checker knows. `module` is the module system in the output.
+? Why does `paths` not work at runtime? → `paths` only informs the type checker. The bundler or runtime needs its own alias configuration (Vite alias, tsconfig-paths plugin and similar).
+? How do you add a property to a third-party type? → Module augmentation with `declare module 'pkg' { interface X { ... } }` inside a module file.
+? What is `isolatedModules`? → A flag that ensures each file can be transpiled alone. It disallows constructs that need cross-file type information, such as re-exporting types without `export type`.
+
+## Follow-ups: Immutability, Iterators, Errors & Modern TS
+? Is `readonly` deep? → No. It is shallow and compile-time only. Nested objects and arrays can still be mutated unless they are also marked readonly or deeply frozen.
+? How do you type a caught error? → `catch (e: unknown)`, then narrow with `e instanceof Error`. Do not assume an `Error`, because anything can be thrown.
+? What is the Result pattern? → Returning a discriminated union of success or failure so the type system forces callers to handle errors, rather than hidden exceptions.
+? What does `using` do? → Declares a resource that is disposed automatically at the end of the scope, through `Symbol.dispose` (TS 5.2).
+? What is a generator? → A function that can pause with `yield` and resume, producing values lazily. It returns an iterator.
+? What does `satisfies` give that a type annotation does not? → It validates the value against a type but keeps the more specific inferred type instead of widening it to the annotation.
+? `Map` vs `Record`? → `Map` supports any key type, keeps insertion order, and has size and iteration methods. `Record` is a plain object type for known or string keys.
+
+## Follow-ups: TypeScript with Angular & Rapid-Fire
+? How would you make a type that makes only some properties optional? → `type PartialBy<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>`.
+? How do you ensure all cases of a union are handled? → Switch on the discriminant and assign the default branch value to a `never` variable.
+? How would you type a dictionary of API handlers? → `Record<string, (req: Request) => Promise<Response>>`, or a mapped type over a union of route names for exhaustive coverage.
+? What is the difference between `unknown` and `any` in `catch`? → With `useUnknownInCatchVariables` (part of strict), the caught value is `unknown`, so you must narrow it before use.

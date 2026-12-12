@@ -6,6 +6,13 @@
 > **Spring Framework** is the core platform for Java apps: dependency injection, AOP, MVC, data access, transactions. **Spring Boot** is built on Spring and removes setup work with **auto-configuration**, **starters** and an **embedded server**, so an app runs with `java -jar`.
 - **Without Boot:** configure the DispatcherServlet, data source, Jackson, and deploy a WAR to Tomcat yourself.
 - **With Boot:** add `spring-boot-starter-web`, write a controller, run `main()`.
+? Spring vs Spring Boot? → Spring is the framework: dependency injection, MVC, data access, transactions. Spring Boot sits on top and removes the setup: auto-configuration, starter dependencies, an embedded Tomcat, production features (Actuator) and a runnable JAR. You write business code, not configuration.
+? How does a request flow through Spring MVC? → The request hits the servlet filters, then the DispatcherServlet, which asks HandlerMapping for the controller method, runs interceptors, binds and validates the arguments, calls the method, converts the return value to JSON with an HttpMessageConverter, and writes the response.
+? What is Spring Data JPA? → Interfaces like `JpaRepository<User, Long>` give CRUD, paging and sorting with no implementation. Method names become queries (`findByEmailAndActiveTrue`), and `@Query` handles custom JPQL or native SQL.
+? Is a Spring singleton thread-safe? → No, Spring does not synchronise it. It is safe only if it is stateless or uses thread-safe state.
+? What does Spring Cloud Config Server do? → Serves externalised configuration for many services from a central, versioned backend such as Git, with profile-specific files and encryption support.
+? How does rate limiting work in Spring Cloud Gateway? → The RequestRateLimiter filter with a Redis-backed token bucket per key (user, IP, API key) returns 429 when the bucket is empty.
+? What replaced Spring Cloud Sleuth? → Micrometer Tracing in Spring Boot 3, with bridges to OpenTelemetry or Brave and exporters to Zipkin, OTLP and others.
 ! Spring = the engine; Spring Boot = the car with the engine already installed.
 
 ## Inversion of Control (IoC)
@@ -27,17 +34,22 @@ class OrderService {
 ```
 - **Types:** constructor (best: required, immutable, easy to test), setter (optional dependencies), field `@Autowired` (short but hides dependencies, hard to test).
 - With a single constructor, `@Autowired` isn't needed.
+? What is IoC and dependency injection? → Inversion of Control: the Spring container, not your code, creates objects and wires them together. Dependency Injection is how: a class declares what it needs (in its constructor) and Spring passes in the matching beans. It gives loose coupling and easy testing with mocks.
 ! DI = the restaurant brings the ingredients; you just cook.
 
 ## Bean
 > A **bean** is any object **created and managed by the Spring container**. You declare beans with stereotype annotations (`@Component`, `@Service`...) or `@Bean` methods.
 - **Example:** `@Service class OrderService`: Spring creates one `OrderService` at startup and injects it wherever it is needed.
 - The container is the **ApplicationContext**; by default each bean is a **singleton** (one shared instance).
+? Two beans of the same type: how does Spring choose? → It fails with `NoUniqueBeanDefinitionException` unless you mark one `@Primary` or name the one you want with `@Qualifier("name")` at the injection point.
+? What happens when a prototype bean is injected into a singleton? → It is injected once at singleton creation, so the singleton reuses that one instance. Use ObjectProvider, @Lookup or a scoped proxy to get new instances.
+? Does Spring call @PreDestroy on prototype beans? → No. The container hands prototypes over and does not track them for destruction.
 ! A bean is an object Spring adopted: it creates it, feeds it, and cleans up after it.
 
 ## BeanFactory vs ApplicationContext
 > **BeanFactory** is the basic container: it creates beans **lazily** (on first request). **ApplicationContext** extends it with enterprise features: **eager** singleton creation at startup, events, internationalisation, AOP integration, environment/profiles. Spring Boot always uses an ApplicationContext.
 - **Example:** a misconfigured singleton fails **at startup** with ApplicationContext (eager), but only when first requested with a plain BeanFactory.
+? BeanFactory vs ApplicationContext? → BeanFactory is the basic container with lazy bean creation; ApplicationContext extends it with eager singleton creation, events, internationalisation, environment and profile support, and automatic post-processor registration. Applications use ApplicationContext.
 ! BeanFactory = a basic toolbox; ApplicationContext = the full workshop.
 
 ## @Component vs @Service vs @Repository vs @Controller
@@ -49,6 +61,7 @@ class OrderService {
 @Controller      web layer, returns views (HTML)
 @RestController  @Controller + @ResponseBody: returns JSON
 ```
+? @Component vs @Service vs @Repository vs @Controller? → All four make a class a bean. `@Service` marks business logic, `@Repository` marks data access and translates database exceptions into Spring's `DataAccessException`, `@Controller` handles web requests. They document intent and enable layer-specific features.
 ! Same badge, different department name.
 
 ## @Component vs @Bean
@@ -60,12 +73,15 @@ class AppConfig {
   Clock clock() { return Clock.systemUTC(); }   // a JDK class you can't annotate, exposed as a bean
 }
 ```
+? @Component vs @Bean? → `@Component` (and `@Service`, `@Repository`, `@Controller`) goes on your own class, which component scanning finds. `@Bean` goes on a method inside a `@Configuration` class that returns the object; use it for third-party classes you cannot annotate, or when creation needs logic.
 ! @Component = "I am a bean"; @Bean = "here is how to make a bean".
 
 ## Bean Scopes
 > A **scope** decides how many instances of a bean exist: **singleton** (default, one per container), **prototype** (new instance each time it's requested), and web scopes **request**, **session**, **application**.
 - **Example:** `@Scope("prototype") class ReportBuilder` gives each caller a fresh builder; a `@RequestScope` bean holds the current request's user.
 - Singletons are shared by all threads, so keep them **stateless** (no request-specific fields).
+? What is a bean? Bean scopes? → A bean is an object created and managed by the Spring container. Scopes: `singleton` (default, one per container), `prototype` (a new one every time it is requested), and for web apps `request`, `session` and `application`.
+? Why do request-scoped beans need a proxy? → Singletons are created at startup when no request exists; the proxy is injected instead and delegates each call to the bean bound to the current request.
 ! Singleton = the office printer everyone shares; prototype = a new notepad for each person.
 
 ## Bean Lifecycle
@@ -77,6 +93,7 @@ class CacheLoader {
   @PreDestroy void close() { System.out.println("releasing resources"); }
 }
 ```
+? What is the bean lifecycle? → Instantiate, inject dependencies, run `@PostConstruct` (initialisation), use the bean, then `@PreDestroy` when the context shuts down. BeanPostProcessors run around initialisation; that is where proxies for `@Transactional` and `@Cacheable` are made.
 ! Born, given tools, warms up, works, cleans up before leaving.
 
 ## @Qualifier & @Primary
@@ -93,6 +110,7 @@ class CacheLoader {
 
 ## Scoped Beans in Singletons
 - A prototype/request bean injected into a singleton is created once. Fix with `ObjectProvider<T>`, `@Lookup`, or a scoped proxy (`proxyMode = TARGET_CLASS`).
+? Singleton scope vs the Singleton design pattern? → Spring's singleton is one instance per container (there can be several containers or several beans of the same class); the GoF pattern enforces one instance per class loader.
 ! Inject a provider when a short-lived bean lives inside a singleton.
 
 ### Spring Boot Basics
@@ -102,6 +120,7 @@ class CacheLoader {
 - **Example:** add `spring-boot-starter-data-jpa` + the MySQL driver + `spring.datasource.url`, and Boot creates the DataSource, EntityManager and transaction manager for you.
 - It's conditional (`@ConditionalOnClass`, `@ConditionalOnMissingBean`), so **your own beans always win**.
 - See what was applied: run with `--debug`.
+? How does auto-configuration work? → Boot ships configuration classes guarded by conditions like `@ConditionalOnClass` and `@ConditionalOnMissingBean`. If a library is on the classpath and you have not defined that bean yourself, Boot creates it. Example: with `spring-boot-starter-data-jpa` and a datasource URL it creates the DataSource and EntityManagerFactory. Your own beans always win.
 ! Boot looks in your bag (classpath) and sets up the tools it finds.
 
 ## Starters
@@ -114,6 +133,7 @@ spring-boot-starter-validation             Bean Validation
 spring-boot-starter-test                   JUnit 5, Mockito, AssertJ
 spring-boot-starter-actuator               health, metrics endpoints
 ```
+? What are starters? → Curated dependency bundles with compatible versions: `spring-boot-starter-web` brings Spring MVC, Jackson and embedded Tomcat; `-data-jpa` brings Hibernate and Spring Data; `-security`, `-test`, `-actuator`.
 ! One starter = one ready-made meal kit.
 
 ## @SpringBootApplication
@@ -127,6 +147,8 @@ public class ShopApplication {
 }
 ```
 - Keep this class in the **root package**, otherwise beans in sibling packages won't be found.
+? What does @SpringBootApplication do? → It combines `@Configuration` (the class can define beans), `@EnableAutoConfiguration` (configure beans from the classpath), and `@ComponentScan` (find components in this package and its subpackages).
+? @SpringBootTest vs @WebMvcTest vs @DataJpaTest? → @SpringBootTest loads the full application context; @WebMvcTest loads only the web layer with MockMvc; @DataJpaTest loads only JPA repositories with an embedded database and rollback per test.
 ! One annotation = config + auto-config + scan.
 
 ## Embedded Server
@@ -155,6 +177,8 @@ logging.level.com.shop: DEBUG
 > **Profiles** let you keep different settings per environment (dev, test, prod): `application-dev.yml`, `application-prod.yml`, activated with `spring.profiles.active=prod`.
 - `@Profile("dev")` creates a bean only in that profile (e.g. a fake payment client in dev).
 - Precedence: command-line arguments > environment variables > profile files > `application.yml`.
+? application.properties vs application.yml, and profiles? → Both hold configuration; YAML is hierarchical, properties is flat. Profiles hold per-environment settings in `application-dev.yml` and `application-prod.yml`, activated with `spring.profiles.active=prod` or an environment variable. Read values with `@Value("${key}")` or a typed `@ConfigurationProperties` class.
+? How do you activate a profile? → spring.profiles.active as a property, the SPRING_PROFILES_ACTIVE environment variable, a command-line argument, or @ActiveProfiles in tests.
 ! Same app, different outfit for each environment.
 
 ## @Value vs @ConfigurationProperties
@@ -168,6 +192,7 @@ class Greeter {
   Greeter(@Value("${app.greeting:Hello}") String greeting) {}   // default after ':'
 }
 ```
+? @Value vs @ConfigurationProperties? → @Value injects single properties (with SpEL and defaults); @ConfigurationProperties binds a whole prefix to a type-safe, validatable object with relaxed binding.
 ! @Value = pick one item; @ConfigurationProperties = take the whole labelled box.
 
 ### REST APIs
@@ -194,11 +219,13 @@ record Product(Long id, String name, double price) {}
 ## @PathVariable vs @RequestParam vs @RequestBody
 > **@PathVariable** reads a value from the URL path (`/products/42`); **@RequestParam** reads a query parameter (`/products?page=2`); **@RequestBody** reads the JSON body into an object.
 - **Example:** `GET /orders/7?expand=items` → `@PathVariable Long id` = 7, `@RequestParam String expand` = "items".
+? @PathVariable vs @RequestParam vs @RequestBody? → `@PathVariable` reads part of the URL path: `/users/{id}`. `@RequestParam` reads a query parameter: `/users?role=admin`. `@RequestBody` converts the JSON body into a Java object.
 ! Path = which item, param = how you want it, body = the data you're sending.
 
 ## ResponseEntity
 > **ResponseEntity** lets you control the full HTTP response: **status code**, **headers** and **body**.
 - `ResponseEntity.ok(product)` (200) · `ResponseEntity.notFound().build()` (404) · `ResponseEntity.status(HttpStatus.CREATED).body(p)` (201).
+? What is ResponseEntity? → A wrapper for the whole HTTP response: status, headers and body. `ResponseEntity.status(HttpStatus.CREATED).body(dto)` or `ResponseEntity.notFound().build()`.
 ! ResponseEntity = the whole envelope, not just the letter.
 
 ## HTTP Methods & Status Codes
@@ -225,6 +252,7 @@ record CreateUser(
 // in a controller: create(@Valid @RequestBody CreateUser user)
 ```
 - Common: `@NotNull`, `@NotBlank`, `@Size(min, max)`, `@Min`, `@Max`, `@Email`, `@Pattern`, `@Past`, `@Positive`.
+? How do you validate a request? → Put Bean Validation annotations on the DTO (`@NotBlank`, `@Email`, `@Size`, `@Min`) and `@Valid` on the `@RequestBody` parameter. Failures throw `MethodArgumentNotValidException`, which you turn into a 400 with field errors in the advice.
 ! Annotations are the rules; @Valid is the referee who checks them.
 
 ## Global Exception Handling
@@ -264,6 +292,7 @@ class ProductEntity {
   double price;
 }
 ```
+? Why not return JPA entities from controllers? → Lazy-loading exceptions or N+1 queries during serialisation, infinite recursion on bidirectional relations, leaking internal fields, and coupling the API to the database schema. Use DTOs.
 ! Class = table, field = column, object = row.
 
 ## Repositories
@@ -307,6 +336,9 @@ class TransferService {
 - Rolls back on **unchecked** exceptions by default (`rollbackFor = Exception.class` for checked ones).
 - **Propagation:** `REQUIRED` (default: join the current transaction or start one), `REQUIRES_NEW` (always a separate new one).
 - Doesn't work on `private` methods or calls from inside the same class (proxy is bypassed).
+? What does @Transactional do? → Spring wraps the method in a proxy that starts a transaction before it and commits after, or rolls back if a `RuntimeException` (unchecked) is thrown. Checked exceptions do not roll back unless you set `rollbackFor`. Self-invocation from the same class skips the proxy.
+? Why does @Transactional not work when I call the method from the same class? → Transactions are applied by a proxy around the bean; an internal this.method() call never goes through the proxy.
+? Why can't you use @Transactional across microservices? → Each service has its own database and transaction manager; a local transaction cannot span other databases or network calls.
 ! All or nothing, like a bank transfer.
 
 ### Security
@@ -358,6 +390,7 @@ Plain unit test + Mockito   service logic, no Spring (fastest)
 @SpringBootTest             the whole application (integration test)
 ```
 - `@Mock` = plain Mockito mock; `@MockitoBean` (formerly `@MockBean`) = replaces a bean inside the Spring context.
+? How do you speed up Spring integration tests? → Prefer unit and slice tests, reuse the same context configuration so Spring's context cache works, reuse containers, and avoid @DirtiesContext.
 ! Test the brick alone first, then the wall, then the house.
 
 ## Unit Test with Mockito
@@ -391,12 +424,16 @@ class PriceService {
 - **Example:** `GET /actuator/health` → `{"status":"UP"}`; a load balancer stops sending traffic when it turns `DOWN`.
 - Only `health` is exposed by default: `management.endpoints.web.exposure.include=health,info,metrics`.
 - Kubernetes uses `/actuator/health/liveness` and `/readiness` probes.
+? Which Actuator endpoints are exposed over HTTP by default? → Only health. Others must be listed in management.endpoints.web.exposure.include and should be secured.
+? How do you secure Actuator? → Expose only needed endpoints, require authentication or a role for anything beyond health and info, and optionally serve them on a separate management port not reachable from the internet.
 ! Actuator = the car's dashboard: speed, fuel, warning lights.
 
 ## Logging
 > Spring Boot uses **SLF4J** with **Logback** by default; set levels per package with `logging.level.com.shop=DEBUG`.
 - Levels: TRACE < DEBUG < INFO < WARN < ERROR.
 - Use placeholders: `log.info("Order {} placed", orderId)`; never log passwords or tokens.
+? Why use parameterised logging? → The message is only formatted when the level is enabled, avoiding string-building cost, and placeholders keep messages readable.
+? What is structured logging and how do you enable it in Spring Boot? → Logging as JSON with named fields for machine processing; Spring Boot 3.4+ enables it with logging.structured.format.console set to ecs, logstash or gelf.
 ! Log like a black box recorder: enough to explain the crash, nothing secret.
 
 ## Caching, Async & Scheduling
@@ -430,6 +467,7 @@ tech         one stack                each service can differ
 complexity   simple to start          network, data, ops overhead
 ```
 - **Example:** an e-commerce app split into User, Product, Order and Payment services.
+? What are microservices? Monolith vs microservices? → A monolith is one deployable application with all features. Microservices split it into small services per business area (orders, payments, users), each with its own database, deployed and scaled independently and talking over HTTP or messaging. You gain independent deployment and scaling, and pay with network calls, distributed data and more operations work.
 ! Monolith = one big restaurant kitchen; microservices = a food court of specialised stalls.
 
 ## Microservice Building Blocks
@@ -446,6 +484,8 @@ complexity   simple to start          network, data, ops overhead
 - **Example:** Inventory is down: after 5 failures the breaker opens and Order service returns "stock unknown" instantly instead of waiting 30 seconds per call.
 - States: **Closed** (normal) → **Open** (too many failures, calls blocked) → **Half-Open** (a few test calls) → Closed again if they succeed.
 - Implemented with **Resilience4j** (`@CircuitBreaker(name = "inventory", fallbackMethod = "fallback")`), often with retry and timeout.
+? What is a circuit breaker? → It wraps calls to another service. After too many failures it "opens" and fails fast (or returns a fallback) instead of waiting on a broken service; after a while it lets a few test calls through (half-open) and closes again if they succeed. It stops one failure from cascading through the system.
+? Explain the circuit breaker pattern and its states. → It wraps remote calls and tracks failures. CLOSED lets calls through; when failures exceed a threshold it goes OPEN and fails fast; after a wait it goes HALF_OPEN to test with a few calls, closing on success or reopening on failure.
 ! Like a home electrical breaker: trips to protect the house, then you reset it.
 
 ## Distributed Transactions: Saga Pattern
@@ -935,3 +975,103 @@ management.metrics.tags.application=orders
 - **401 vs 403:** not logged in vs not allowed.
 - **Monolith vs microservices:** one deployable vs many independent services.
 - **Circuit breaker:** stop calling a failing service, use a fallback, retry later.
+
+### Interview Follow-ups
+
+## Follow-ups: Spring Boot & Microservices
+? Constructor vs setter vs field injection? → Constructor injection (preferred): dependencies are required, fields can be `final`, easy to unit test. Setter injection: for optional dependencies. Field injection (`@Autowired` on a field): short but hides dependencies and is hard to test. With one constructor, `@Autowired` is not needed.
+? @Controller vs @RestController? → `@Controller` returns view names (server-rendered pages). `@RestController` = `@Controller` + `@ResponseBody`, so return values are written straight to the response as JSON by Jackson.
+? How do you handle exceptions globally? → A `@RestControllerAdvice` class with `@ExceptionHandler` methods for each exception type, returning a `ResponseEntity` or a `ProblemDetail` with the right status (404, 400, 409). One place for all errors, a consistent error format.
+? Name the common microservice components. → API Gateway (one entry point: routing, auth, rate limiting: Spring Cloud Gateway), service discovery (Eureka or Kubernetes DNS), centralised config (Config Server), circuit breaker (Resilience4j), distributed tracing (Micrometer Tracing with Zipkin), and a message broker (Kafka or RabbitMQ) for async events.
+? How do microservices communicate? → Synchronously over REST (RestClient, WebClient, OpenFeign) or gRPC, when you need an answer now. Asynchronously through events on Kafka or RabbitMQ, when the caller does not need to wait; this decouples the services and survives one being down.
+? How do you change the port or the server? → `server.port=8081` in application properties. To switch Tomcat for Jetty or Undertow, exclude `spring-boot-starter-tomcat` and add the other starter.
+? What is CommandLineRunner? → An interface whose `run` method executes once after the application starts. Use it for start-up tasks like seeding data.
+? Filter vs interceptor? → A filter is a servlet-level component that sees every request before Spring MVC (security, logging, CORS). An interceptor is Spring MVC-level, runs around controller methods, and knows which handler is called (auth checks, timing).
+? What are transaction propagation levels? → `REQUIRED` (default: join the current transaction or start one), `REQUIRES_NEW` (always a new one, suspending the outer), `MANDATORY`, `SUPPORTS`, `NOT_SUPPORTED`, `NEVER`, `NESTED`. Use `REQUIRES_NEW` for audit logs that must be saved even if the main work rolls back.
+? How do you handle a transaction across services? → Not with one ACID transaction. Use the Saga pattern: a sequence of local transactions with compensating actions (refund if shipping fails), coordinated by events (choreography) or a central orchestrator. The Outbox pattern makes "save and publish an event" reliable.
+
+## Follow-ups: Spring Core: IoC & Dependency Injection
+? What is IoC and how does DI relate to it? → IoC means the framework controls object creation and wiring instead of your code; dependency injection is the technique Spring uses, supplying dependencies through constructors, setters or fields.
+? Why prefer constructor injection? → Dependencies become explicit, required and immutable, the object is always fully initialised, circular dependencies surface immediately, and unit tests can construct it without Spring.
+? What does proxyBeanMethods = false change? → The @Configuration class is not CGLIB-proxied, so calling one @Bean method from another creates a new instance instead of returning the singleton; it starts faster and is used by Boot auto-configurations.
+
+## Follow-ups: Spring Boot Essentials
+? What changed from Boot 2 to Boot 3? → Java 17 baseline, Spring Framework 6, the move from javax.* to jakarta.* packages, Micrometer Observation and tracing replacing Sleuth, and native image support through Spring AOT.
+? How do you replace Tomcat with Jetty? → Exclude spring-boot-starter-tomcat from the web starter and add spring-boot-starter-jetty.
+
+## Follow-ups: Core & Stereotype Annotations
+? How do you return 201 with a Location header? → Return `ResponseEntity.created(uri).body(dto)`.
+? What does @Repository's exception translation do? → A post-processor converts vendor-specific persistence exceptions into Spring's unchecked DataAccessException hierarchy, so callers do not depend on JDBC or JPA specifics.
+
+## Follow-ups: Configuration & Profiles
+? properties vs YAML? → Same capabilities; YAML is hierarchical and supports multi-document files with profile activation but is whitespace-sensitive. If both exist, .properties wins.
+? What is the configuration precedence? → Command-line arguments override system properties, which override environment variables, which override profile-specific files, which override application.properties/yml (external files beating packaged ones).
+? How does an environment variable override a property? → Through relaxed binding: uppercase the name and replace dots and dashes with underscores, e.g. SPRING_DATASOURCE_URL.
+? Why use @ConfigurationProperties? → Type-safe, grouped, validated configuration with relaxed binding, IDE metadata and easy testing, instead of scattered @Value strings.
+? How do you keep secrets out of configuration files? → Reference placeholders like ${DB_PASSWORD} resolved from environment variables or a secret store (Vault, cloud secret managers, Kubernetes Secrets).
+
+## Follow-ups: REST Controllers, Validation & Exception Handling
+? What is ProblemDetail? → Spring's representation of RFC 9457 Problem Details: a standard JSON error with type, title, status, detail and instance fields plus custom properties, served as application/problem+json.
+? What happens when @Valid fails on a request body? → Spring throws MethodArgumentNotValidException, which becomes a 400 response; you customise the body by overriding handleMethodArgumentNotValid or adding a handler.
+? Can @ControllerAdvice handle exceptions thrown in filters? → No. Filters run before the DispatcherServlet; handle those errors in the filter or via the security entry points.
+? What is the role of DispatcherServlet? → The front controller of Spring MVC: it routes requests to handler methods, resolves arguments, invokes interceptors, converts return values and delegates exceptions to resolvers.
+
+## Follow-ups: Actuator & Observability Endpoints
+? Liveness vs readiness? → Liveness says whether the app is alive or should be restarted; readiness says whether it can accept traffic. External dependencies affect readiness, not liveness.
+? How do you add a custom health check? → Implement HealthIndicator as a bean and return Health.up() or Health.down() with details; it is aggregated into /actuator/health.
+? What is Micrometer? → A vendor-neutral metrics facade used by Spring Boot; you record counters, timers and gauges once and export them to Prometheus, Datadog and other systems.
+
+## Follow-ups: Logging
+? SLF4J vs Logback? → SLF4J is the logging API (facade) your code depends on; Logback is the implementation that formats and writes the logs. Spring Boot uses Logback by default.
+? How do you change a log level without restarting? → Through the Actuator loggers endpoint (POST to /actuator/loggers/{name}) or by reloading external Logback configuration.
+? What is MDC? → Mapped Diagnostic Context: per-thread contextual values (request id, trace id, user) automatically included in log lines, used to correlate logs of one request.
+? Why logback-spring.xml rather than logback.xml? → Spring Boot processes logback-spring.xml after the environment is ready, enabling <springProfile> and <springProperty> extensions.
+
+## Follow-ups: Testing Spring Boot Applications
+? @Mock vs @MockitoBean (or @MockBean)? → @Mock creates a plain Mockito mock for unit tests; @MockitoBean (formerly @MockBean) creates a mock and registers it in the Spring context, replacing the real bean.
+? Why was @MockBean replaced? → Spring Framework 6.2 introduced @MockitoBean/@MockitoSpyBean in its core bean-override support; Boot deprecated @MockBean in 3.4 and removed it in 4.0.
+? Why use Testcontainers instead of H2? → Tests run against the same database engine and version as production, catching SQL dialect, migration and constraint differences that an in-memory database hides.
+? Do @DataJpaTest tests leave data behind? → No, each test runs in a transaction that is rolled back afterwards by default.
+
+## Follow-ups: Microservices Concepts
+? What are microservices? → For small teams or early products where boundaries are unclear: the operational and consistency costs outweigh the benefits. A well-structured modular monolith is usually better first.
+? How do you decide service boundaries? → By business capability or DDD bounded contexts, aiming for high cohesion and loose coupling, aligned with team ownership, and checking that services can be deployed independently.
+? What is the database-per-service pattern and its trade-offs? → Each service exclusively owns its database. It gives independence and fault isolation but removes cross-service joins and ACID transactions, requiring API composition, events and Sagas.
+? What is the Strangler Fig pattern? → Incrementally replacing parts of a legacy system by routing specific functionality to new services until the old system can be removed.
+? What problems do microservices introduce? → Network failures and latency, distributed data consistency, complex testing and debugging, operational overhead, versioning of APIs and the need for strong observability.
+
+## Follow-ups: Spring Cloud: Discovery, Config & Gateway
+? What is service discovery and why is it needed? → A registry where service instances register their network location so clients can find healthy instances dynamically, since addresses change with scaling and deployments.
+? Client-side vs server-side load balancing? → Client-side: the caller picks an instance from the registry (Spring Cloud LoadBalancer). Server-side: a load balancer or Kubernetes Service in front distributes requests.
+? How do you refresh configuration without restarting? → Mark beans with @RefreshScope and trigger /actuator/refresh, or use Spring Cloud Bus to broadcast refresh events to all instances.
+? What does an API gateway do? → It is the single entry point that routes requests to services and centralises cross-cutting concerns: authentication, rate limiting, CORS, retries, circuit breaking and request transformation.
+? Do you need Eureka on Kubernetes? → Usually not: Kubernetes Services provide stable DNS names and load balancing across pods.
+
+## Follow-ups: Resilience with Resilience4j
+? What is a bulkhead? → A limit on concurrent calls (or a separate thread pool) per dependency, isolating failures so one slow service cannot exhaust all threads.
+? Why is retrying a POST dangerous? → POST is not idempotent; a retried request after a timeout may create duplicate orders or charges unless an idempotency key deduplicates it.
+? What makes a good fallback? → A fast, dependency-free degraded response such as cached data, a default, or queuing the work, communicated honestly to the user.
+? Why are timeouts the first resilience measure? → Without timeouts, calls to a hanging dependency hold threads indefinitely, which exhausts pools and cascades failure to callers.
+
+## Follow-ups: Distributed Tracing
+? What is distributed tracing? → Recording the path and timing of a request across services as a trace made of spans, linked by a trace id propagated in headers, to find latency and errors.
+? Trace vs span? → A trace is the whole request journey; a span is a single timed operation within it, with a parent-child relationship to other spans.
+? How is trace context propagated? → Via headers such as W3C traceparent (or B3) added to outgoing HTTP calls and messages and read by the next service.
+? What is sampling and why use it? → Recording only a fraction of traces to limit overhead and storage; the default probability in Spring Boot is 0.1.
+? How do you correlate logs with traces? → Micrometer Tracing puts traceId and spanId into the logging MDC, so log lines carry them and can be searched or linked from the trace UI.
+
+## Follow-ups: Inter-Service Communication
+? Synchronous vs asynchronous communication between services? → Synchronous calls (REST, gRPC) wait for a response and couple availability; asynchronous messaging decouples services in time and load but introduces eventual consistency and message-handling concerns.
+? RestTemplate vs RestClient vs WebClient? → RestTemplate is the older synchronous template in maintenance; RestClient is its modern fluent synchronous replacement; WebClient is the non-blocking reactive client.
+? What is OpenFeign and what is the modern alternative? → A declarative HTTP client where you write an annotated interface and Spring Cloud generates the implementation. It is feature-complete; Spring's HTTP interface clients (@HttpExchange) are the recommended alternative.
+? What must every inter-service HTTP call have? → Timeouts, error handling, tracing propagation, and resilience (retry for idempotent calls, circuit breaker), plus authentication between services.
+? Event vs command? → An event states something that happened and can have many consumers; a command asks a specific service to do something and expects it to be handled once.
+? Why must message consumers be idempotent? → Brokers typically deliver at least once, so duplicates happen after retries or rebalances; processing the same message twice must not change the outcome.
+
+## Follow-ups: Distributed Transactions: 2PC, Saga & Outbox
+? What are the limitations of two-phase commit? → Blocking locks while waiting for the coordinator, the coordinator as a single point of failure, extra latency, tight coupling, and lack of XA support in many databases and brokers.
+? Explain the Saga pattern. → A business transaction implemented as a series of local transactions in different services, each triggering the next, with compensating transactions to undo completed steps when a later step fails.
+? Choreography vs orchestration? → Choreography lets services react to each other's events without a coordinator (decoupled but implicit flow); orchestration uses a central coordinator that issues commands and tracks state (explicit flow, extra component).
+? What problem does the Outbox pattern solve? → The dual write: it saves the event in an outbox table in the same transaction as the business change, and a relay publishes it afterwards, so the database and the broker never disagree.
+? Why must consumers be idempotent with the Outbox pattern? → The relay guarantees at-least-once delivery, so the same event can be published more than once; consumers must deduplicate or apply idempotent updates.
+? What is a compensating transaction? → A business operation that semantically reverses a completed step, such as issuing a refund for a charge, since committed local transactions cannot be rolled back.

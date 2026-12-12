@@ -165,6 +165,7 @@ for (int i = 1; i < a.length; i++) { cur = Math.max(a[i], cur + a[i]); best = Ma
 - **Product except self**: prefix products going right, then a running suffix product going left. No division, O(1) extra space.
 ? Why seed the map with `seen.put(0, 1)`? → It represents the empty prefix, so a subarray starting at index 0 whose sum equals k is counted.
 ? Kadane in words? → At each element either extend the previous best-ending subarray or start fresh here, whichever is larger.
+? How do you handle the circular maximum subarray? → Answer = max(normal Kadane, total sum minus the minimum subarray sum). If every element is negative, return the normal Kadane result, because removing the minimum subarray would leave nothing.
 ! "Subarray sum equals k" = prefix sum + hash map; "max subarray" = Kadane.
 
 ## Binary Search
@@ -392,6 +393,9 @@ class Trie {
 - Use a `HashMap<Character, Trie>` for large alphabets (less memory than 26 slots per node).
 - **Word Search II**: build a trie of the words, DFS the grid once, prune when the current path is not a prefix. Much faster than searching each word separately.
 ? Trie or HashMap of words? → HashMap answers "does this exact word exist" in O(L). A trie also answers prefix and autocomplete queries, and shares storage between common prefixes.
+? How do you implement wildcard search such as `b.d`? → DFS through the trie: on a letter follow that child, on `.` try every non-null child. Worst case O(26^L) but pruned heavily in practice.
+? How does a binary trie find the maximum XOR pair? → Insert every number bit by bit (high bit first). For each number walk the trie choosing the opposite bit whenever it exists, which maximises the XOR. O(32 n).
+? How can you reduce a trie memory? → Use a `HashMap` per node instead of 26 slots, compress single-child chains (radix tree), or share suffixes (DAWG).
 ! Prefix search means trie.
 
 ### Graphs
@@ -417,6 +421,7 @@ void dfs(char[][] g, int r, int c) {
 - **Clone graph**, **course schedule**, **pacific atlantic water flow** (reverse search from the borders) are all variants.
 ? Why mark visited when enqueuing, not when dequeuing? → Otherwise the same node can be queued many times, blowing up time and memory.
 ? BFS or DFS for shortest path? → BFS for unweighted. DFS does not guarantee shortest. Weighted needs Dijkstra.
+? Tree versus graph? → A tree is a connected graph with no cycles and exactly n-1 edges (one path between any two nodes, one root). A general graph can have cycles, multiple components, direction and weights, so you must track visited nodes.
 ! Mark visited when you enqueue; multi-source BFS starts with all sources in the queue.
 
 ## Cycles & Topological Sort
@@ -437,6 +442,7 @@ boolean cyc(int u) { state[u] = 1; for (int v : g.get(u)) { if (state[v] == 1) r
 - Directed and undirected cycle checks are different: in a directed graph a visited node is only a cycle if it is **on the current path**.
 ? Kahn or DFS? → Kahn is iterative, gives the order and detects cycles by count. DFS is short but recursive and needs the 3-state check for cycles.
 ? Where is topological sort used in real life? → Build systems, package dependency resolution, task schedulers, spreadsheet cell recalculation.
+? How do you find bridges in a graph? → Run DFS keeping discovery time and the lowest discovery time reachable (low-link). An edge u-v is a bridge if low[v] > disc[u]. O(V+E). The same idea finds articulation points and strongly connected components (Tarjan).
 ! Cycle in a directed graph = a node already on the current DFS path, or Kahn finishes with fewer than n nodes.
 
 ## Union-Find (Disjoint Set)
@@ -562,6 +568,9 @@ return c[amt] > amt ? -1 : c[amt];
 - Backwards loop = each item once; forwards loop = unlimited use. This single detail is the most asked knapsack follow-up.
 ? Why does the knapsack loop run backwards? → Going forwards, `dp[w - wt]` may already include the current item, so the item would be used twice. Backwards, it still holds the previous item's value.
 ? Greedy for coin change? → Only for canonical coin systems (like 1, 5, 10, 25). Arbitrary coins need DP.
+? How do you turn Target Sum into subset sum? → Split the numbers into a positive group P and a negative group N with P - N = target and P + N = total, so P = (total + target) / 2. Count subsets with that sum using the 0/1 knapsack.
+? What is interval DP? → The state is a range `dp[i][j]` built from smaller ranges split at some `k` (burst balloons, matrix chain, palindrome partitioning). Loop by increasing length. O(n^3) typically.
+? When do you use bitmask DP? → When the state is a subset of up to about 20 items: travelling salesman, assignment, "visit all nodes". `dp[mask][last]`, with transitions adding one new bit.
 ! Backwards loop = use once; forwards loop = unlimited.
 
 ## DP on Strings: LCS, Edit Distance, LIS
@@ -638,6 +647,29 @@ int expand(String s, int l, int r) { while (l >= 0 && r < s.length() && s.charAt
 - **Trie** for many words with shared prefixes; **suffix array / automaton** for heavy substring queries.
 ? Why is a hash comparison not enough in Rabin-Karp? → Different strings can share a hash (collision), so equal hashes must be verified character by character.
 ! Use the prefix function so the text pointer never goes backwards.
+
+## Matrix & Math Tricks
+> Small utilities that show up inside bigger problems: **rotate or spiral a matrix**, **gcd**, **fast power**, **sieve**, and why answers are taken **modulo 10^9 + 7**.
+```java
+// Rotate an n x n matrix 90 degrees clockwise in place: transpose, then reverse every row
+for (int i = 0; i < n; i++) for (int j = i + 1; j < n; j++) { int t = m[i][j]; m[i][j] = m[j][i]; m[j][i] = t; }
+for (int[] row : m) for (int l = 0, r = n - 1; l < r; l++, r--) { int t = row[l]; row[l] = row[r]; row[r] = t; }
+
+int gcd(int a, int b) { return b == 0 ? a : gcd(b, a % b); }               // Euclid, O(log min(a,b))
+long pow(long x, long n, long mod) {                                        // fast power, O(log n)
+    long r = 1; x %= mod;
+    while (n > 0) { if ((n & 1) == 1) r = r * x % mod; x = x * x % mod; n >>= 1; }
+    return r;
+}
+boolean[] comp = new boolean[n + 1];                                        // sieve of Eratosthenes, O(n log log n)
+for (int i = 2; (long) i * i <= n; i++) if (!comp[i]) for (int j = i * i; j <= n; j += i) comp[j] = true;
+```
+- **Spiral order**: keep four boundaries (top, bottom, left, right) and shrink them after each side. **Set matrix zeroes**: use the first row and column as markers for O(1) space.
+- **Prime check**: trial division up to the square root, O(sqrt n).
+- Reduce intermediate products modulo m as you go and use `long`; never multiply two values near 10^9 in `int`.
+? Why do problems say "return the answer modulo 10^9 + 7"? → The true count can be astronomically large. Taking the remainder keeps it in `long` range, and 10^9 + 7 is a prime so modular inverses and division work.
+? How do you rotate a square matrix 90 degrees in place? → Transpose it (swap `m[i][j]` with `m[j][i]`), then reverse each row. O(n^2) time, O(1) space.
+! Transpose then reverse rows rotates clockwise.
 
 ### Quick Pattern Finder
 

@@ -6,6 +6,20 @@
 > A **cache** is a small, fast store that keeps copies of data that is expensive to fetch or compute, so repeat reads are faster and the source does less work.
 - **Hit:** found in the cache. **Miss:** go to the source, then usually store the result. **Hit ratio** = hits / (hits + misses); aim high (often 80 to 95%+).
 - Cache data that is **read often, changes rarely, and is costly** to get. Don't cache data that must always be exact (balances at payment time) unless you accept staleness.
+? Cache hit vs cache miss? What is the hit ratio? → A hit means the data was in the cache; a miss means it was not, so we read the source and usually store it. Hit ratio = hits / (hits + misses). A high ratio (above 80–90%) means the cache is doing its job.
+? What is cache-aside (lazy loading)? → The most common pattern. The app checks the cache first; on a miss it reads the database, puts the result in the cache with a TTL, and returns it. On an update it writes the database and deletes (evicts) the cache entry. Spring's `@Cacheable` and `@CacheEvict` implement exactly this.
+? What is cache invalidation and why is it hard? → Removing or updating cached data when the source changes. It is hard because the cache and the database can briefly disagree, especially with many servers. The usual answer: update the database, then delete the cache key, and add a TTL as a safety net.
+? What is a cache stampede (thundering herd)? → A popular key expires and thousands of requests miss at once and all hit the database together. Fixes: a lock so only one request reloads the key (others wait or get the old value), refreshing before expiry, and adding random jitter to TTLs.
+? Cache penetration vs cache avalanche? → Penetration: requests for keys that do not exist (id = -1) always miss and hit the database; fix by caching the "not found" result briefly or using a Bloom filter. Avalanche: many keys expire at the same moment, or the cache goes down, and the database is flooded; fix with TTL jitter, a replicated cache and rate limits.
+? How do you add caching in Spring Boot? → Add `@EnableCaching` on a configuration class, then `@Cacheable("products")` on a read method (cached by its arguments), `@CachePut` to update the cache, and `@CacheEvict` to remove an entry on update or delete. Without extra setup Spring uses an in-memory map; add `spring-boot-starter-data-redis` (or Caffeine) for a real cache.
+? Hibernate first-level vs second-level cache? → The first-level cache is the persistence context (the Session or EntityManager): on by default, it lasts one transaction, and loading the same entity twice runs one SQL query. The second-level cache is shared across sessions and must be turned on with a provider (Ehcache, Hazelcast, Infinispan) and `@Cacheable` / `@Cache` on entities.
+? How does HTTP caching work? → The server sends `Cache-Control: max-age=3600` so the browser or CDN reuses the response for an hour. With `ETag`, the browser asks again with `If-None-Match`; if nothing changed the server replies `304 Not Modified` with no body, which saves bandwidth.
+? How do you cache an HTTP call in Angular? → In a service, keep the Observable with `shareReplay(1)` so every subscriber shares one request and late subscribers get the last value. Or store results in a signal or a Map keyed by URL, or write an HTTP interceptor that caches GET responses.
+? What is caching? Give an example from a project. → Storing frequently read, rarely changing data in memory to avoid repeated slow lookups. Example: product details in Redis with a 10-minute TTL, evicted when an admin edits the product; database reads dropped and page responses went from about 200 ms to about 20 ms.
+? Which caching strategy would you use for a product catalogue? → Cache-aside with Redis: `@Cacheable` on reads with a TTL of a few minutes plus jitter, `@CacheEvict` when a product is updated (database first, then evict). Optionally a small Caffeine cache in front for the hottest items.
+? Why might @Cacheable not cache anything? → `@EnableCaching` is missing, the method is called from inside the same class (self-invocation skips the proxy), the method is private, `condition` or `unless` excludes it, or each call has a different key.
+? no-cache vs no-store? → `no-cache` allows storing but requires revalidation with the server (ETag or Last-Modified) before each use. `no-store` forbids storing at all, for sensitive data.
+? What is the KV cache? → The attention keys and values of tokens already processed, kept in GPU memory during generation so each new token does not recompute the whole sequence. Prefix caching reuses it across requests that share a prompt prefix.
 ! A cache trades freshness and memory for speed.
 
 ## Where Caches Live
@@ -24,11 +38,14 @@ CPU           L1 / L2 / L3
 ## Local vs Distributed Cache
 > A **local** cache (Caffeine) lives inside each app instance: fastest, but every instance has its own copy that can disagree. A **distributed** cache (Redis) is shared: one copy, survives restarts, costs a network hop.
 - Common combo: small local L1 (seconds TTL) in front of Redis L2.
+? Local (in-memory) vs distributed cache? → Local (Caffeine, a HashMap) lives inside one app instance: fastest, but each instance has its own copy and they can disagree. Distributed (Redis) is one shared cache over the network: every instance sees the same data and it survives app restarts, at the cost of a network hop.
 ! Local = fast but inconsistent across instances; distributed = shared but a network call.
 
 ## TTL
 > **TTL (time to live)** expires an entry after a fixed time, which bounds how stale data can get.
 - Short TTL: fresher, more misses. Long TTL: more hits, staler data. Add **jitter** (random +/- 10%) so keys don't all expire together.
+? What are TTL and eviction? Name the eviction policies. → TTL (time to live) removes an entry after a set time, so stale data does not live forever. Eviction removes entries when the cache is full: LRU (least recently used, the most common), LFU (least frequently used), FIFO (oldest first).
+? How do you choose a TTL? → From how stale the data may be: seconds for prices or stock, minutes for product details, hours or days for country lists and configuration. Add random jitter so keys do not all expire together.
 ! Every cached entry needs a TTL or an explicit eviction path.
 
 ### Strategies
@@ -80,6 +97,8 @@ class Lru<K, V> extends LinkedHashMap<K, V> {
 }
 ```
 - From scratch: **HashMap + doubly linked list**, O(1) get and put. Not thread-safe; wrap or use Caffeine.
+? What is an LRU cache and how do you build one in Java? → A fixed-size cache that removes the least recently used entry when full. In Java, extend `LinkedHashMap` with `accessOrder = true` and override `removeEldestEntry` to return `size() > capacity`. Without that class: a HashMap plus a doubly linked list, giving O(1) get and put.
+? Design an LRU cache. → A HashMap for O(1) lookup plus a doubly linked list ordered by use. On `get`, move the node to the front. On `put`, insert at the front and, if over capacity, remove the node at the back and its map entry. In Java, `LinkedHashMap` with access order and `removeEldestEntry` does this in a few lines.
 ! Access-order LinkedHashMap + removeEldestEntry = LRU in 5 lines.
 
 ### Problems & Consistency
@@ -185,3 +204,29 @@ Stream      XADD / XREADGROUP                        event log with consumer gro
 ? LRU vs LFU? → LRU evicts what was used least recently; LFU evicts what is used least often. LFU suits stable popular items; LRU adapts faster to change.
 ? What is a semantic cache? → A cache for LLM answers keyed by query embeddings, returning a stored answer when a new query is similar enough to a past one.
 ? What should you not cache? → Rapidly changing data where staleness is harmful, user-specific sensitive data in shared caches, and data that is cheap to fetch.
+
+### Interview Follow-ups
+
+## Follow-ups: Caching
+? Write-through vs write-back (write-behind)? → Write-through writes to the cache and the database together, so the cache is always fresh but writes are slower. Write-back writes to the cache first and to the database later in batches: fast writes, but data can be lost if the cache crashes before flushing.
+? What is Redis? → An in-memory key-value store used as a distributed cache, session store, rate limiter, message broker and for distributed locks. It supports strings, hashes, lists, sets and sorted sets, TTL per key, and optional persistence to disk.
+
+## Follow-ups: Caching in Spring Boot
+? @Cacheable vs @CachePut vs @CacheEvict? → `@Cacheable` skips the method on a hit and caches the result on a miss. `@CachePut` always runs the method and writes the result to the cache. `@CacheEvict` removes one entry, or all entries with `allEntries = true`.
+? condition vs unless? → `condition` is evaluated before the method runs and decides whether caching applies at all. `unless` is evaluated after, can use `#result`, and decides whether to store it.
+
+## Follow-ups: Redis
+? Why is Redis fast? → Everything is in memory, it uses efficient data structures, and a single-threaded event loop avoids locking. Network I/O is the main cost.
+? Redis vs Memcached? → Memcached is a simple, multi-threaded string cache. Redis has rich data types, persistence, replication, pub/sub, Lua scripts and transactions, so it does far more than caching.
+? What happens when Redis runs out of memory? → It follows `maxmemory-policy`: with the default `noeviction` writes fail; with `allkeys-lru` it evicts the least recently used keys. Set an eviction policy for any cache.
+? How do you use Redis for sessions in Spring Boot? → Add Spring Session with Redis. Sessions are stored in Redis instead of the server's memory, so the app is stateless and a user can hit any instance behind the load balancer.
+
+## Follow-ups: Caching Inside Java & Hibernate
+? Why is `Integer a = 128, b = 128; a == b` false? → Autoboxing uses `Integer.valueOf`, which returns cached objects only for -128 to 127. 128 creates two different objects, and `==` compares references. Use `equals`.
+
+## Follow-ups: HTTP, CDN & Angular Caching
+? How do you make sure users get the new Angular build after a deployment? → Angular's production build gives files content-hashed names, which are cached for a year as immutable; `index.html` is served with `no-cache`, so the browser always fetches the latest one, which points to the new file names.
+? How do you stop duplicate HTTP calls in Angular? → Share the Observable with `shareReplay(1)` in a root service, or store the result in a signal, so every component reuses one request instead of each subscribing separately.
+
+## Follow-ups: Caching in AI & LLM Apps
+? How would you reduce the cost and latency of an LLM feature? → Use provider prompt caching with stable content first; cache exact responses in Redis for deterministic calls; add a semantic cache with a high similarity threshold for FAQ-style questions; cache embeddings; use smaller models where they are good enough; and stream responses so users see output sooner.
