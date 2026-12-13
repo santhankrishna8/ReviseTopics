@@ -857,7 +857,7 @@ spring.cache.redis.time-to-live=10m
 ```
 - **TTL** per cache with `RedisCacheConfiguration.entryTtl(...)`; use a JSON serializer (not default Java serialization) so values are readable and versions compatible.
 - **Patterns:** cache-aside (what `@Cacheable` does), write-through, write-behind. **Eviction policies:** LRU, LFU, TTL.
-- **Problems:** **stale data** (TTL, evict on update); **stampede** (many requests rebuild one missing key: `@Cacheable(sync = true)`, locks, jittered TTLs); **penetration** (keys that don't exist: cache nulls briefly or use a Bloom filter); **avalanche** (many keys expire together: randomise TTLs).
+- **Stale data**: TTL, evict on update. **Stampede** (many requests rebuild one key): `@Cacheable(sync = true)`, locks, jittered TTLs. **Penetration** (missing keys): cache nulls briefly, Bloom filter. **Avalanche** (keys expire together): random TTLs.
 - Local in-memory option: **Caffeine** (fastest, per-instance); combine L1 Caffeine + L2 Redis for hot data.
 - `RedisTemplate` / `StringRedisTemplate` for direct use (counters, rate limits, sessions, distributed locks).
 ! Cache reads that are expensive and rarely change; always have a TTL and an eviction story.
@@ -959,7 +959,7 @@ management.endpoints.web.exposure.include=health,info,metrics,prometheus
 management.endpoint.health.probes.enabled=true
 management.metrics.tags.application=orders
 ```
-- **Key metrics:** the **RED** method for services (**R**ate, **E**rrors, **D**uration/latency percentiles p95/p99) and the **USE** method for resources (**U**tilisation, **S**aturation, **E**rrors). Also JVM heap/GC, thread pools, DB pool usage, queue lag.
+- **Key metrics:** **RED** for services (Rate, Errors, Duration p95/p99) and **USE** for resources (Utilisation, Saturation, Errors). Plus JVM heap and GC, thread pools, DB pool usage and queue lag.
 - **Custom metric:** `meterRegistry.counter("orders.placed", "type", "web").increment();` or `@Timed`.
 - **Distributed tracing:** a **trace id** passes through every service call (W3C `traceparent` header); each hop is a **span**; tools: Zipkin, Jaeger, Tempo. Put the trace id in logs.
 - **Health:** `/actuator/health/liveness` (restart me?) and `/readiness` (send traffic?) for Kubernetes; secure sensitive endpoints.
@@ -984,6 +984,7 @@ management.metrics.tags.application=orders
 ### Interview Follow-ups
 
 ## Follow-ups: Spring Boot & Microservices
+> Spring Boot wires beans for you: inject through constructors, return JSON from `@RestController`, handle errors in one place.
 ? Constructor vs setter vs field injection? → Constructor injection (preferred): dependencies are required, fields can be `final`, easy to unit test. Setter injection: for optional dependencies. Field injection (`@Autowired` on a field): short but hides dependencies and is hard to test. With one constructor, `@Autowired` is not needed.
 ? @Controller vs @RestController? → `@Controller` returns view names (server-rendered pages). `@RestController` = `@Controller` + `@ResponseBody`, so return values are written straight to the response as JSON by Jackson.
 ? How do you handle exceptions globally? → A `@RestControllerAdvice` class with `@ExceptionHandler` methods for each exception type, returning a `ResponseEntity` or a `ProblemDetail` with the right status (404, 400, 409). One place for all errors, a consistent error format.
@@ -996,19 +997,23 @@ management.metrics.tags.application=orders
 ? How do you handle a transaction across services? → Not with one ACID transaction. Use the Saga pattern: a sequence of local transactions with compensating actions (refund if shipping fails), coordinated by events (choreography) or a central orchestrator. The Outbox pattern makes "save and publish an event" reliable.
 
 ## Follow-ups: Spring Core: IoC & Dependency Injection
+> IoC means the container creates objects; DI hands them their dependencies, best through the constructor.
 ? What is IoC and how does DI relate to it? → IoC means the framework controls object creation and wiring instead of your code; dependency injection is the technique Spring uses, supplying dependencies through constructors, setters or fields.
 ? Why prefer constructor injection? → Dependencies become explicit, required and immutable, the object is always fully initialised, circular dependencies surface immediately, and unit tests can construct it without Spring.
 ? What does proxyBeanMethods = false change? → The @Configuration class is not CGLIB-proxied, so calling one @Bean method from another creates a new instance instead of returning the singleton; it starts faster and is used by Boot auto-configurations.
 
 ## Follow-ups: Spring Boot Essentials
+> Boot 3 needs Java 17 and Jakarta packages; swapping Tomcat for Jetty is a dependency change.
 ? What changed from Boot 2 to Boot 3? → Java 17 baseline, Spring Framework 6, the move from javax.* to jakarta.* packages, Micrometer Observation and tracing replacing Sleuth, and native image support through Spring AOT.
 ? How do you replace Tomcat with Jetty? → Exclude spring-boot-starter-tomcat from the web starter and add spring-boot-starter-jetty.
 
 ## Follow-ups: Core & Stereotype Annotations
+> Stereotype annotations mark beans by role; `@Repository` also turns database errors into Spring exceptions.
 ? How do you return 201 with a Location header? → Return `ResponseEntity.created(uri).body(dto)`.
 ? What does @Repository's exception translation do? → A post-processor converts vendor-specific persistence exceptions into Spring's unchecked DataAccessException hierarchy, so callers do not depend on JDBC or JPA specifics.
 
 ## Follow-ups: Configuration & Profiles
+> Properties come from many sources in a set order; environment variables override files.
 ? properties vs YAML? → Same capabilities; YAML is hierarchical and supports multi-document files with profile activation but is whitespace-sensitive. If both exist, .properties wins.
 ? What is the configuration precedence? → Command-line arguments override system properties, which override environment variables, which override profile-specific files, which override application.properties/yml (external files beating packaged ones).
 ? How does an environment variable override a property? → Through relaxed binding: uppercase the name and replace dots and dashes with underscores, e.g. SPRING_DATASOURCE_URL.
@@ -1016,29 +1021,34 @@ management.metrics.tags.application=orders
 ? How do you keep secrets out of configuration files? → Reference placeholders like ${DB_PASSWORD} resolved from environment variables or a secret store (Vault, cloud secret managers, Kubernetes Secrets).
 
 ## Follow-ups: REST Controllers, Validation & Exception Handling
+> `@Valid` rejects bad input with 400, and ProblemDetail gives errors one standard JSON shape.
 ? What is ProblemDetail? → Spring's representation of RFC 9457 Problem Details: a standard JSON error with type, title, status, detail and instance fields plus custom properties, served as application/problem+json.
 ? What happens when @Valid fails on a request body? → Spring throws MethodArgumentNotValidException, which becomes a 400 response; you customise the body by overriding handleMethodArgumentNotValid or adding a handler.
 ? Can @ControllerAdvice handle exceptions thrown in filters? → No. Filters run before the DispatcherServlet; handle those errors in the filter or via the security entry points.
 ? What is the role of DispatcherServlet? → The front controller of Spring MVC: it routes requests to handler methods, resolves arguments, invokes interceptors, converts return values and delegates exceptions to resolvers.
 
 ## Follow-ups: Actuator & Observability Endpoints
+> Actuator exposes health and metrics; liveness says restart me, readiness says send me traffic.
 ? Liveness vs readiness? → Liveness says whether the app is alive or should be restarted; readiness says whether it can accept traffic. External dependencies affect readiness, not liveness.
 ? How do you add a custom health check? → Implement HealthIndicator as a bean and return Health.up() or Health.down() with details; it is aggregated into /actuator/health.
 ? What is Micrometer? → A vendor-neutral metrics facade used by Spring Boot; you record counters, timers and gauges once and export them to Prometheus, Datadog and other systems.
 
 ## Follow-ups: Logging
+> SLF4J is the API, Logback the engine; MDC adds request ids to every log line.
 ? SLF4J vs Logback? → SLF4J is the logging API (facade) your code depends on; Logback is the implementation that formats and writes the logs. Spring Boot uses Logback by default.
 ? How do you change a log level without restarting? → Through the Actuator loggers endpoint (POST to /actuator/loggers/{name}) or by reloading external Logback configuration.
 ? What is MDC? → Mapped Diagnostic Context: per-thread contextual values (request id, trace id, user) automatically included in log lines, used to correlate logs of one request.
 ? Why logback-spring.xml rather than logback.xml? → Spring Boot processes logback-spring.xml after the environment is ready, enabling <springProfile> and <springProperty> extensions.
 
 ## Follow-ups: Testing Spring Boot Applications
+> Slice tests load only part of the app, `@MockitoBean` swaps a bean for a mock, and Testcontainers runs a real database.
 ? @Mock vs @MockitoBean (or @MockBean)? → @Mock creates a plain Mockito mock for unit tests; @MockitoBean (formerly @MockBean) creates a mock and registers it in the Spring context, replacing the real bean.
 ? Why was @MockBean replaced? → Spring Framework 6.2 introduced @MockitoBean/@MockitoSpyBean in its core bean-override support; Boot deprecated @MockBean in 3.4 and removed it in 4.0.
 ? Why use Testcontainers instead of H2? → Tests run against the same database engine and version as production, catching SQL dialect, migration and constraint differences that an in-memory database hides.
 ? Do @DataJpaTest tests leave data behind? → No, each test runs in a transaction that is rolled back afterwards by default.
 
 ## Follow-ups: Microservices Concepts
+> Microservices are small, independently deployed services, split by business capability, each owning its data.
 ? What are microservices? → For small teams or early products where boundaries are unclear: the operational and consistency costs outweigh the benefits. A well-structured modular monolith is usually better first.
 ? How do you decide service boundaries? → By business capability or DDD bounded contexts, aiming for high cohesion and loose coupling, aligned with team ownership, and checking that services can be deployed independently.
 ? What is the database-per-service pattern and its trade-offs? → Each service exclusively owns its database. It gives independence and fault isolation but removes cross-service joins and ACID transactions, requiring API composition, events and Sagas.
@@ -1046,6 +1056,7 @@ management.metrics.tags.application=orders
 ? What problems do microservices introduce? → Network failures and latency, distributed data consistency, complex testing and debugging, operational overhead, versioning of APIs and the need for strong observability.
 
 ## Follow-ups: Spring Cloud: Discovery, Config & Gateway
+> Discovery finds service instances, the config server centralises settings, and the gateway routes and secures traffic.
 ? What is service discovery and why is it needed? → A registry where service instances register their network location so clients can find healthy instances dynamically, since addresses change with scaling and deployments.
 ? Client-side vs server-side load balancing? → Client-side: the caller picks an instance from the registry (Spring Cloud LoadBalancer). Server-side: a load balancer or Kubernetes Service in front distributes requests.
 ? How do you refresh configuration without restarting? → Mark beans with @RefreshScope and trigger /actuator/refresh, or use Spring Cloud Bus to broadcast refresh events to all instances.
@@ -1053,12 +1064,14 @@ management.metrics.tags.application=orders
 ? Do you need Eureka on Kubernetes? → Usually not: Kubernetes Services provide stable DNS names and load balancing across pods.
 
 ## Follow-ups: Resilience with Resilience4j
+> Timeouts, retries, circuit breakers and bulkheads keep one slow service from taking down the rest.
 ? What is a bulkhead? → A limit on concurrent calls (or a separate thread pool) per dependency, isolating failures so one slow service cannot exhaust all threads.
 ? Why is retrying a POST dangerous? → POST is not idempotent; a retried request after a timeout may create duplicate orders or charges unless an idempotency key deduplicates it.
 ? What makes a good fallback? → A fast, dependency-free degraded response such as cached data, a default, or queuing the work, communicated honestly to the user.
 ? Why are timeouts the first resilience measure? → Without timeouts, calls to a hanging dependency hold threads indefinitely, which exhausts pools and cascades failure to callers.
 
 ## Follow-ups: Distributed Tracing
+> A trace follows one request across services; each step is a span, linked by headers passed along.
 ? What is distributed tracing? → Recording the path and timing of a request across services as a trace made of spans, linked by a trace id propagated in headers, to find latency and errors.
 ? Trace vs span? → A trace is the whole request journey; a span is a single timed operation within it, with a parent-child relationship to other spans.
 ? How is trace context propagated? → Via headers such as W3C traceparent (or B3) added to outgoing HTTP calls and messages and read by the next service.
@@ -1066,6 +1079,7 @@ management.metrics.tags.application=orders
 ? How do you correlate logs with traces? → Micrometer Tracing puts traceId and spanId into the logging MDC, so log lines carry them and can be searched or linked from the trace UI.
 
 ## Follow-ups: Inter-Service Communication
+> Call synchronously (REST, Feign) when you need the answer now, or use a broker when you don't.
 ? Synchronous vs asynchronous communication between services? → Synchronous calls (REST, gRPC) wait for a response and couple availability; asynchronous messaging decouples services in time and load but introduces eventual consistency and message-handling concerns.
 ? RestTemplate vs RestClient vs WebClient? → RestTemplate is the older synchronous template in maintenance; RestClient is its modern fluent synchronous replacement; WebClient is the non-blocking reactive client.
 ? What is OpenFeign and what is the modern alternative? → A declarative HTTP client where you write an annotated interface and Spring Cloud generates the implementation. It is feature-complete; Spring's HTTP interface clients (@HttpExchange) are the recommended alternative.
@@ -1074,6 +1088,7 @@ management.metrics.tags.application=orders
 ? Why must message consumers be idempotent? → Brokers typically deliver at least once, so duplicates happen after retries or rebalances; processing the same message twice must not change the outcome.
 
 ## Follow-ups: Distributed Transactions: 2PC, Saga & Outbox
+> 2PC locks everyone and blocks; sagas use local steps with compensations, and the outbox publishes events reliably.
 ? What are the limitations of two-phase commit? → Blocking locks while waiting for the coordinator, the coordinator as a single point of failure, extra latency, tight coupling, and lack of XA support in many databases and brokers.
 ? Explain the Saga pattern. → A business transaction implemented as a series of local transactions in different services, each triggering the next, with compensating transactions to undo completed steps when a later step fails.
 ? Choreography vs orchestration? → Choreography lets services react to each other's events without a coordinator (decoupled but implicit flow); orchestration uses a central coordinator that issues commands and tracks state (explicit flow, extra component).

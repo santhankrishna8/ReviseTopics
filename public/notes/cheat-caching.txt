@@ -10,7 +10,7 @@
 ? What is cache-aside (lazy loading)? → The most common pattern. Check the cache first; on a miss read the database, store the result with a TTL and return it. On an update, write the database and delete the cache entry. Spring's `@Cacheable` and `@CacheEvict` do exactly this.
 ? What is cache invalidation and why is it hard? → Removing or updating cached data when the source changes. It is hard because the cache and the database can briefly disagree, especially with many servers. The usual answer: update the database, then delete the cache key, and add a TTL as a safety net.
 ? What is a cache stampede (thundering herd)? → A popular key expires and thousands of requests miss at once and all hit the database together. Fixes: a lock so only one request reloads the key (others wait or get the old value), refreshing before expiry, and adding random jitter to TTLs.
-? Cache penetration vs cache avalanche? → Penetration: requests for keys that don't exist (id = -1) always miss and hit the database; cache the 'not found' result briefly or use a Bloom filter. Avalanche: many keys expire together, or the cache goes down, and the database is flooded; fix with TTL jitter, a replicated cache and rate limits.
+? Cache penetration vs cache avalanche? → Penetration: lookups for keys that don't exist (id = -1) always miss and hit the database; cache 'not found' briefly or use a Bloom filter. Avalanche: many keys expire at once (or the cache dies) and the database floods; use TTL jitter, a replicated cache and rate limits.
 ? How do you add caching in Spring Boot? → Add `@EnableCaching`, then `@Cacheable("products")` on a read method (keyed by its arguments), `@CachePut` to update and `@CacheEvict` to remove on update or delete. By default Spring uses an in-memory map; add Redis (`spring-boot-starter-data-redis`) or Caffeine for a real cache.
 ? Hibernate first-level vs second-level cache? → First-level: the persistence context (Session or EntityManager); always on, lasts one transaction, so loading the same entity twice runs one query. Second-level: shared across sessions; opt-in with a provider (Ehcache, Hazelcast, Infinispan) and `@Cacheable` / `@Cache` on entities.
 ? How does HTTP caching work? → The server sends `Cache-Control: max-age=3600` so the browser or CDN reuses the response for an hour. With `ETag`, the browser asks again with `If-None-Match`; if nothing changed the server replies `304 Not Modified` with no body, which saves bandwidth.
@@ -103,7 +103,7 @@ class Lru<K, V> extends LinkedHashMap<K, V> {
 ```
 - From scratch: **HashMap + doubly linked list**, O(1) get and put. Not thread-safe; wrap or use Caffeine.
 ? What is an LRU cache and how do you build one in Java? → A fixed-size cache that removes the least recently used entry when full. In Java, extend `LinkedHashMap` with `accessOrder = true` and override `removeEldestEntry` to return `size() > capacity`. Without that class: a HashMap plus a doubly linked list, giving O(1) get and put.
-? Design an LRU cache. → A HashMap for O(1) lookup plus a doubly linked list ordered by use. `get`: move the node to the front. `put`: insert at the front; if over capacity, remove the back node and its map entry. In Java, `LinkedHashMap` with access order and `removeEldestEntry` does it in a few lines.
+? Design an LRU cache. → A HashMap for O(1) lookup plus a doubly linked list ordered by use. `get` moves the node to the front; `put` adds at the front and, when full, drops the back node. In Java: `LinkedHashMap` with access order and `removeEldestEntry`.
 ! Access-order LinkedHashMap + removeEldestEntry = LRU in 5 lines.
 
 ### Problems & Consistency
@@ -289,25 +289,31 @@ long fib(int n) {
 ### Interview Follow-ups
 
 ## Follow-ups: Caching
+> Write strategies decide when the cache and the database get updated; Redis is the usual shared in-memory cache.
 ? Write-through vs write-back (write-behind)? → Write-through writes to the cache and the database together, so the cache is always fresh but writes are slower. Write-back writes to the cache first and to the database later in batches: fast writes, but data can be lost if the cache crashes before flushing.
 ? What is Redis? → An in-memory key-value store used as a distributed cache, session store, rate limiter, message broker and for distributed locks. It supports strings, hashes, lists, sets and sorted sets, TTL per key, and optional persistence to disk.
 
 ## Follow-ups: Caching in Spring Boot
+> `@Cacheable` reads through the cache, `@CachePut` refreshes it, `@CacheEvict` clears it; `condition` and `unless` control what gets cached.
 ? @Cacheable vs @CachePut vs @CacheEvict? → `@Cacheable` skips the method on a hit and caches the result on a miss. `@CachePut` always runs the method and writes the result to the cache. `@CacheEvict` removes one entry, or all entries with `allEntries = true`.
 ? condition vs unless? → `condition` is evaluated before the method runs and decides whether caching applies at all. `unless` is evaluated after, can use `#result`, and decides whether to store it.
 
 ## Follow-ups: Redis
+> Redis is fast because data lives in memory and one thread runs commands; when memory fills, the eviction policy decides what goes.
 ? Why is Redis fast? → Everything is in memory, it uses efficient data structures, and a single-threaded event loop avoids locking. Network I/O is the main cost.
 ? Redis vs Memcached? → Memcached is a simple, multi-threaded string cache. Redis has rich data types, persistence, replication, pub/sub, Lua scripts and transactions, so it does far more than caching.
 ? What happens when Redis runs out of memory? → It follows `maxmemory-policy`: with the default `noeviction` writes fail; with `allkeys-lru` it evicts the least recently used keys. Set an eviction policy for any cache.
 ? How do you use Redis for sessions in Spring Boot? → Add Spring Session with Redis. Sessions are stored in Redis instead of the server's memory, so the app is stateless and a user can hit any instance behind the load balancer.
 
 ## Follow-ups: Caching Inside Java & Hibernate
+> Java and Hibernate cache quietly: `Integer` reuses -128 to 127, and Hibernate caches entities per session and optionally across sessions.
 ? Why is `Integer a = 128, b = 128; a == b` false? → Autoboxing uses `Integer.valueOf`, which returns cached objects only for -128 to 127. 128 creates two different objects, and `==` compares references. Use `equals`.
 
 ## Follow-ups: HTTP, CDN & Angular Caching
+> Hash file names and cache them for a year, never cache `index.html`, and share in-flight HTTP calls in Angular to avoid duplicates.
 ? How do you make sure users get the new Angular build after a deployment? → Angular's production build gives files content-hashed names, which are cached for a year as immutable; `index.html` is served with `no-cache`, so the browser always fetches the latest one, which points to the new file names.
 ? How do you stop duplicate HTTP calls in Angular? → Share the Observable with `shareReplay(1)` in a root service, or store the result in a signal, so every component reuses one request instead of each subscribing separately.
 
 ## Follow-ups: Caching in AI & LLM Apps
+> In LLM apps, cache the prompt prefix, exact answers, similar questions and embeddings to cut cost and latency.
 ? How would you reduce the cost and latency of an LLM feature? → Provider prompt caching with stable content first; Redis caching of exact responses for deterministic calls; a semantic cache with a high threshold for FAQ-style questions; cached embeddings; smaller models where good enough; and streaming so users see output sooner.

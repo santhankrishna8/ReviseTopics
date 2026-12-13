@@ -95,7 +95,7 @@ POST  /users     {"name":"Ann","email":"a@x.io"}                   201 + Locatio
 500 Internal Server Error   bug on the server
 502 / 503 / 504     bad gateway / unavailable / gateway timeout
 ```
-? Which status codes should you know? → 200 OK, 201 Created (after POST, with a Location header), 204 No Content (after DELETE), 400 Bad Request (validation), 401 Unauthorized (not logged in), 403 Forbidden (no permission), 404 Not Found, 409 Conflict (duplicate or version clash), 422 Unprocessable Entity, 429 Too Many Requests, 500 Internal Server Error, 502/503/504 for upstream or availability problems.
+? Which status codes should you know? → 200 OK, 201 Created (+ Location), 204 No Content, 400 Bad Request, 401 not logged in, 403 not allowed, 404 Not Found, 409 Conflict (duplicate or version clash), 422 invalid content, 429 Too Many Requests, 500 server error, 502/503/504 upstream or unavailable.
 ! 4xx = the client should change the request; 5xx = the server failed.
 
 ## 401 vs 403, 400 vs 422
@@ -167,7 +167,7 @@ Media type    Accept: application/vnd.shop.v1+json   most RESTful, most complex
 ! Add, don't change: new fields are free, removed fields need a new version.
 
 ## Pagination: Offset vs Cursor
-> **Offset** (`?page=3&size=20`) is simple and lets users jump pages but gets slow and skips or repeats rows when data changes. **Cursor** (`?after=eyJpZCI6NDJ9&limit=20`) uses the last seen key, so it is fast and stable for feeds and large tables.
+> **Offset** (`?page=3&size=20`): simple and lets users jump pages, but slow on big tables and skips or repeats rows when data changes. **Cursor** (`?after=<last key>&limit=20`): fast and stable, best for feeds and large tables.
 ```json
 { "data": [ ... ], "page": { "size": 20, "nextCursor": "eyJpZCI6NjJ9", "hasNext": true } }
 ```
@@ -354,6 +354,7 @@ class Item { @JsonBackReference Order order; }                          // child
 ### Interview Follow-ups
 
 ## Follow-ups: REST APIs & JSON
+> REST APIs expose resources over HTTP methods and send JSON; pagination keeps responses small.
 ? What are the HTTP methods and what does each do? → GET reads, POST creates, PUT replaces a whole resource, PATCH changes part of it, DELETE removes it. HEAD is GET without the body, and OPTIONS asks what is allowed (used by CORS preflight).
 ? What is JSON? Its data types? → JavaScript Object Notation: a text format for data. Six value types: string, number, boolean, null, object `{}` and array `[]`. Keys must be double-quoted strings; no comments, no trailing commas, no dates (send ISO-8601 strings).
 ? How do you paginate? → Offset (`?page=2&size=20`): simple, lets users jump to a page, but slow on big tables and shifts when rows are inserted. Cursor (`?after=<last id>`): fast and stable for feeds and infinite scroll. Return the items plus paging info (total or next cursor).
@@ -362,10 +363,12 @@ class Item { @JsonBackReference Order order; }                          // child
 ? How do you test an API? → Manually with Postman, Insomnia or curl; automated with `@WebMvcTest` and MockMvc for controllers, `@SpringBootTest` with a real HTTP client for integration, and REST Assured or contract tests between services. Check the status, headers, body and error cases.
 
 ## Follow-ups: REST Principles
+> REST means resources with stateless requests and uniform methods; JSON over HTTP alone isn't REST.
 ? Resource vs representation? → A resource is the conceptual entity (order 42); a representation is a concrete format of its state at a moment (a JSON document) sent over the wire.
 ? Is every JSON-over-HTTP API RESTful? → No. Many ignore hypermedia or misuse methods and status codes; they are HTTP APIs at Richardson level 1 or 2 rather than fully RESTful.
 
 ## Follow-ups: HTTP Methods, Safety & Idempotency
+> Safe methods don't change state; idempotent ones give the same result when repeated. POST is neither.
 ? Is POST idempotent? PATCH? → POST is not; repeating it may create duplicates. PATCH is not guaranteed idempotent, because a patch can describe relative changes.
 ? PUT vs POST for creation? → Use POST to a collection when the server assigns the id; use PUT when the client knows the full URI of the resource to create or replace.
 ? Is DELETE idempotent if the second call returns 404? → Yes. Idempotency concerns the resulting server state, which is identical; the response code may differ.
@@ -373,6 +376,7 @@ class Item { @JsonBackReference Order order; }                          // child
 ? What is OPTIONS used for? → Discovering allowed methods and capabilities, notably for CORS preflight requests sent by browsers before cross-origin non-simple requests.
 
 ## Follow-ups: HTTP Status Codes
+> 401 means not logged in, 403 means not allowed; a create returns 201 with a Location header.
 ? 401 vs 403? → 401: no valid authentication (who are you?). 403: the server knows who you are, but you're not allowed (you may not do this).
 ? 400 vs 422? → 400 for malformed requests (bad JSON, wrong types); 422 for well-formed requests that fail semantic or business validation. Many APIs use 400 for both; be consistent.
 ? What should a successful POST that creates a resource return? → 201 Created with a Location header pointing to the new resource, usually with its representation in the body.
@@ -382,32 +386,38 @@ class Item { @JsonBackReference Order order; }                          // child
 ? What is 202 Accepted for? → Long-running work accepted for asynchronous processing; the response points to a status resource the client can poll.
 
 ## Follow-ups: Resource Naming & URI Design
+> Name URIs with nouns; model actions like cancel as a state change or a sub-resource.
 ? How do you model a "cancel order" operation? → As a state change (PATCH status) or a sub-resource creation such as POST /orders/42/cancellation, rather than a verb URL like /cancelOrder.
 ? Why avoid verbs in URIs? → HTTP methods already express the operation; verb URIs turn the API into RPC and lose uniform semantics like caching and idempotency.
 
 ## Follow-ups: API Versioning
+> Version in the URL (simplest) or headers; avoid breaking changes by only adding fields.
 ? Which strategy would you choose? → URI path versioning for public APIs because it is explicit and easy to route, document and cache; header or media type when clean URIs matter and clients are sophisticated.
 ? What is a breaking change? → Any change that can break existing clients: removing or renaming fields, changing types or meaning, adding required inputs, or changing behaviour.
 ? How do you avoid frequent versions? → Make additive, backward-compatible changes, have clients ignore unknown fields, and reserve new versions for real breaking changes.
 ? How do you retire an old version? → Announce deprecation, add Sunset/Deprecation headers and docs, track usage, give migration time, then remove it.
 
 ## Follow-ups: Pagination, Sorting & Filtering
+> Offset paging slows as it goes deeper, cursors don't; cap the page size.
 ? Why is deep offset pagination slow? → The database must read and discard all rows before the offset, so cost grows with the page number; keyset queries use an index to start directly after the last seen row.
 ? Where should pagination metadata go? → In the response body (page, size, totals or nextCursor) and/or Link headers with next and prev relations.
 ? How do you prevent clients from requesting huge pages? → Enforce a maximum page size and a default when none is given.
 ? How do you handle complex search criteria? → Use query parameters for simple filters and a POST search endpoint with a JSON criteria body for complex ones.
 
 ## Follow-ups: Caching & Conditional Requests
+> Cache-Control sets the rules, ETags let clients revalidate cheaply, and Vary splits the cache by header.
 ? no-cache vs no-store? → no-cache allows storing but requires revalidation with the server before every use; no-store forbids storing the response anywhere.
 ? How do ETags work? → The server labels a representation with an ETag; clients send it back in If-None-Match, and if it still matches the server replies 304 Not Modified without a body.
 ? What does the Vary header do? → It tells caches which request headers affect the response, so different variants are cached separately.
 
 ## Follow-ups: Richardson Maturity Model & HATEOAS
+> Most APIs reach level 2 (resources + HTTP verbs); HATEOAS links (level 3) are rarely used.
 ? At which level are most APIs? → Level 2: resource URIs with proper methods and status codes, but no hypermedia.
 ? Why is HATEOAS rarely implemented? → It increases payload and client complexity and most clients are written against documented URIs anyway; benefits appear mainly for long-lived, workflow-heavy or public APIs.
 ? What is HAL? → Hypertext Application Language: a JSON convention with _links for hyperlinks and _embedded for embedded resources, the default format in Spring HATEOAS.
 
 ## Follow-ups: JSON Syntax & Data Types
+> JSON has six data types and strict syntax; send dates as ISO 8601 strings and big ids as strings.
 ? Name things that are not valid JSON. → Comments, trailing commas, single-quoted strings, unquoted keys, leading zeros, NaN or Infinity, undefined, and functions.
 ? How should dates be represented in JSON? → As ISO 8601 strings with a time zone or offset (for example 2026-10-14T10:02:11Z), documented in the API contract.
 ? Why send large numeric ids as strings? → JavaScript and many parsers store numbers as doubles, which lose precision above 2^53 - 1, corrupting 64-bit ids.
@@ -415,6 +425,7 @@ class Item { @JsonBackReference Order order; }                          // child
 ? Is the order of keys in a JSON object significant? → No. Objects are unordered collections by specification; do not rely on key order.
 
 ## Follow-ups: JSON in Java: Jackson
+> Jackson's ObjectMapper converts objects to JSON and back; annotations control fields, and unknown fields fail by default.
 ? How do you convert a Java object to JSON and back? → With Jackson's ObjectMapper: writeValueAsString for serialization and readValue with a class (or TypeReference for generics) for deserialization.
 ? What does @JsonIgnore do vs @JsonInclude(NON_NULL)? → @JsonIgnore always excludes a property from serialization and deserialization; @JsonInclude(NON_NULL) only omits it from output when its value is null.
 ? Why might deserialization fail with "Unrecognized field"? → A plain ObjectMapper fails on unknown properties by default. Spring Boot disables this, or you can use @JsonIgnoreProperties(ignoreUnknown = true) or the configuration feature.

@@ -3,7 +3,7 @@
 ### Foundations
 
 ## What Is an AI Agent?
-> An **agent** is an LLM that **picks its own next steps in a loop**: choose a tool, run it, read the result, repeat until the goal is met. A **workflow** has steps fixed by your code; a **chatbot** only replies.
+> An **agent** is an LLM that **picks its own next step in a loop**: choose a tool, run it, read the result, repeat until done. A **workflow** follows steps your code fixed; a **chatbot** only replies.
 | | Chatbot | Workflow | Agent |
 |---|---|---|---|
 | Who decides the steps | Nobody (one reply) | Your code | The model |
@@ -120,7 +120,7 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 ! A tool is an API designed for a reader with no manual.
 
 ## MCP: What and Why
-> **MCP (Model Context Protocol)** is an open standard that connects any AI app to any tool or data source through one protocol. It turns **M×N custom integrations** into **M clients + N servers**. Think 'USB-C for AI tools'.
+> **MCP (Model Context Protocol)** is one open standard for connecting any AI app to any tool or data source: **M clients + N servers** instead of **M×N custom integrations**. Think 'USB-C for AI tools'.
 - **Host** = the AI app (an IDE, a chat app); it enforces policy and creates one **client** per **server**. **Server** = exposes capabilities for one system (GitHub, a database, your API), locally or remotely.
 - Messages are **JSON-RPC 2.0** (`tools/list`, `tools/call`, `resources/read`).
 - Created by Anthropic; donated to the Agentic AI Foundation (Linux Foundation) in December 2025.
@@ -154,7 +154,7 @@ Interface → Orchestration (loop/graph, budgets, HITL) → Model → Context an
 > MCP runs over **stdio** for local servers and **Streamable HTTP** for remote ones; know that the protocol has revised over time.
 - **stdio**: the host launches the server as a local subprocess and talks over standard input and output. Simple and secure for local tools.
 - **Streamable HTTP**: a remote server exposes **one endpoint**; each client message is an HTTP POST, answered by JSON or an SSE stream. It replaced the older HTTP+SSE transport.
-- **Lifecycle**: revisions up to 2025-11-25 start with an `initialize` handshake and a session. The **current 2026-07-28 revision is stateless**: no handshake or session, version and capabilities travel with each request, and servers expose `server/discover`, which makes them easy to scale behind load balancers. Clients fall back for older servers.
+- **Lifecycle**: up to 2025-11-25, sessions start with an `initialize` handshake. The **current 2026-07-28 revision is stateless**: each request carries version and capabilities, servers expose `server/discover`, and they scale easily behind load balancers. Clients fall back for older servers.
 - **Security basics**: validate the `Origin` header (DNS-rebinding), bind local servers to `127.0.0.1`, use TLS for remote.
 ? Why was HTTP+SSE replaced? → It needed two connections and long-lived streams; Streamable HTTP uses plain POSTs with optional streaming, which works through proxies and scales better.
 ! stdio for local, Streamable HTTP for remote.
@@ -181,7 +181,7 @@ if __name__ == "__main__":
 
 ## MCP Security and Authorization
 > MCP servers act with real power, so treat them as untrusted code: authenticate with **OAuth**, scope permissions, and guard against prompt injection and tool poisoning.
-- **stdio** servers get credentials from their environment. **Remote** servers use **OAuth 2.1**: the MCP server is a resource server, a separate authorization server issues tokens, and clients use the **authorization code flow + PKCE**, binding the token to the server with the `resource` parameter.
+- **stdio** servers read credentials from their environment. **Remote** servers use **OAuth 2.1**: a separate authorization server issues tokens, clients use the **authorization code flow + PKCE**, and the `resource` parameter binds each token to one server.
 - **Server rules**: validate the token **audience**; **never pass the client's token through** to upstream APIs (that creates a **confused deputy**); no secrets in results or logs; request **minimal scopes**; enforce per-user authorisation inside every tool.
 - **MCP-specific threats**: **tool poisoning** (malicious instructions hidden in tool descriptions), tool results carrying injected text, malicious servers, and over-broad permissions.
 ? How would you secure a database-query MCP tool? → Read-only database user, parameterised queries or an allow-listed query builder, row-level permissions for the caller, size and time limits, audit logs, and no raw SQL from the model.
@@ -235,7 +235,7 @@ if __name__ == "__main__":
 ### Safety and Production
 
 ## Threat Model and the Lethal Trifecta
-> An agent that reads untrusted content and can also act is a **confused deputy** waiting to happen. The **lethal trifecta**: **private data + untrusted content + a way to communicate externally**. Together they allow data theft via prompt injection. **Remove at least one.**
+> An agent that reads untrusted content and can act is a **confused deputy** waiting to happen. The **lethal trifecta**: **private data + untrusted content + a way to send data out**. Together they enable theft by prompt injection: **remove one**.
 - Example: an email assistant (private mail) reads a message containing hidden instructions (untrusted content) and is told to forward your inbox (external communication).
 ? Why can't prompt injection be fixed with a better system prompt? → Instructions and data are the same kind of token to the model; it cannot reliably separate them. Defences must be architectural: permissions, isolation, approvals.
 ? How do you secure an agent that can read email and send messages? → Break the trifecta: read-only by default, send only to the verified user, human approval for outbound actions, content from emails treated as data with no tool access in that context.
@@ -280,7 +280,7 @@ if __name__ == "__main__":
 ### Agentic Coding Tools
 
 ## How Agentic Coding Tools Work
-> A coding **assistant** suggests code you apply. An agentic tool like **Claude Code** takes a goal and loops: **gather context** (search, read files) → **act** (edit files, run commands, call MCP tools) → **verify** (tests, type checks, the app) → repeat. You stay in control: approve actions, interrupt, review diffs.
+> A coding **assistant** suggests code you apply. An agentic tool like **Claude Code** takes a goal and loops: **gather context** → **act** (edit files, run commands) → **verify** (tests, type checks) → repeat, while you approve actions and review diffs.
 - **Extension points**: a committed project instructions file (`CLAUDE.md`), **skills and slash commands**, **subagents**, **hooks** (shell commands on events: format, lint, block), **MCP servers**, plugins, and shared permission rules.
 - **Headless mode** (`claude -p`) runs it in scripts and CI with an allow-list of tools and structured output.
 ? What makes it "agentic" rather than autocomplete? → It pursues a goal over many steps: explores, edits, runs commands, observes results and iterates, instead of only suggesting text.
@@ -313,73 +313,89 @@ if __name__ == "__main__":
 ### Interview Follow-ups
 
 ## Follow-ups: Agents & MCP
+> An agent pairs a model with tools, memory and a loop; memory types and frameworks are just ways to organise those parts.
 ? What are semantic, episodic and procedural memory? → Semantic: facts and preferences ("user prefers Python"). Episodic: summaries of past interactions and how tasks went. Procedural: rules and instructions the agent follows and can refine. All live outside the context window and are loaded when relevant.
 ? What frameworks do you know? → LangGraph (agents as state graphs with checkpoints and human-in-the-loop), CrewAI (role-based crews), AutoGen (conversational multi-agent), LlamaIndex (data and RAG agents), the OpenAI Agents SDK, and the Claude Agent SDK. Many teams also write the loop directly against the API.
 
 ## Follow-ups: Agentic Coding Tools & Claude Code
+> Claude Code loops toward a goal: explore, edit, run, check. Teams shape it with CLAUDE.md, settings, hooks, skills and MCP servers, and can run it in CI.
 ? What makes Claude Code "agentic" rather than an autocomplete tool? → It works in a loop toward a goal: it explores the codebase, edits files, runs commands such as tests and builds, observes the results and iterates, instead of only suggesting code for a human to apply.
 ? How would you use Claude Code in CI? → Headless mode with claude -p, a fixed tool allowlist and permission mode, structured JSON output, and the project's CLAUDE.md for conventions; for example reviewing pull requests or fixing lint failures via GitHub Actions.
 ? What are the main ways to customise Claude Code for a team? → A committed CLAUDE.md, shared settings with permission rules, project skills and slash commands, subagents for specialised tasks, hooks for automatic formatting or guardrails, and MCP servers for team tools.
 ? Does an agentic tool replace code review? → No. It speeds up implementation, but humans still review diffs, especially for security, architecture and behaviour changes, and tests must verify the work.
 
 ## Follow-ups: The Agentic AI Stack: Layers End to End
+> An agent system is layers: interface, orchestration, model access (often through a gateway), knowledge, tools, guardrails and observability.
 ? What lives in the orchestration layer? → The control logic: the agent loop or state graph, planning and routing, retries, timeouts, step and cost budgets, checkpointing for resume, multi-agent hand-offs and human approval interrupts.
 ? What is an LLM gateway? → An infrastructure service between apps and model providers that handles routing across models, fallbacks during outages, rate limits, caching, keys and secrets, logging and per-team cost tracking.
 
 ## Follow-ups: Agent Memory Systems
+> Memory is what the agent keeps between steps and sessions: decide what to save, when to write it, and how to stop bad data poisoning it.
 ? Hot-path vs background memory writing? → Hot-path means the agent saves memories via a tool during the conversation: immediate, but it adds latency and depends on the model choosing to save. Background extraction processes transcripts afterwards: no latency, better dedup and conflict handling, but new memories appear only later.
 ? What is memory poisoning? → Malicious or wrong content gets saved into long-term memory, often through prompt injection, and then influences future sessions. Defend by validating writes, recording sources, scoping memory per user and letting users review it.
 
 ## Follow-ups: Guardrails, Safety & Sandboxing for Agents
+> Guardrails check what goes in and out, sandboxes limit what tools can touch, and risky actions wait for a human to approve.
 ? What actions need human approval? → Anything irreversible, costly, externally visible or security-sensitive: payments, deletions, deployments, sending messages or posts, changing permissions, and modifying production data.
 ? What are input and output guardrails? → Input guardrails check requests and incoming content before the model acts: abuse, jailbreaks, injection, off-topic. Output guardrails check what the model produces before it is shown or executed: schema validity, PII, policy violations, unsupported claims.
 
 ## Follow-ups: Prompting CLI Coding Agents
+> Give a coding agent the goal, the rules that must stay true (invariants) and a way to check its own work; the check matters most.
 ? What is an invariant in this context, with an example? → A property the change must preserve, for example "public method signatures of PaymentService must not change" or "existing callers without parameters get identical responses".
 ? Why is verification the highest-leverage part of the prompt? → With a test, type check or reproducible check, the agent can detect and fix its own mistakes in the loop instead of handing you unverified code.
 
 ## Follow-ups: MCP: Why & Architecture
+> MCP splits the world into hosts (AI apps), clients (one per connection) and servers (tools and data), all speaking one protocol.
 ? Explain host, client and server. → The host is the AI application and enforces policy; it creates one client per server connection; each server exposes resources, tools and prompts for a particular system, locally or remotely.
 ? What changed in the 2026-07-28 revision? → MCP became stateless: no initialize handshake or sessions, per-request version and capabilities in _meta, a mandatory server/discover method, subscriptions/listen for change notifications, and multi round-trip requests instead of server-initiated requests.
 
 ## Follow-ups: MCP Primitives: Resources, Tools & Prompts
+> Servers offer tools (actions), resources (data) and prompts (templates); tool annotations are hints from the server, not guarantees.
 ? What are tool annotations, and can you trust them? → Hints such as readOnlyHint and destructiveHint that help hosts decide on confirmations and UI; they come from the server, so they are only as trustworthy as the server.
 
 ## Follow-ups: MCP Transports: stdio, SSE & Streamable HTTP
+> stdio runs a local server as a child process; Streamable HTTP serves remote clients. Pick by where the server lives.
 ? How does the stdio transport work? → The client starts the server as a subprocess and exchanges newline-delimited JSON-RPC over stdin and stdout; the server logs only to stderr.
 ? What changed in Streamable HTTP in 2026-07-28? → Sessions, the GET stream and stream resumption were removed; each request is independent and carries protocol-version and method headers that mirror the body.
 ? When do you choose stdio vs Streamable HTTP? → stdio for local, single-user tools on the developer's machine; Streamable HTTP for remote, multi-user servers that need authentication and scaling.
 
 ## Follow-ups: Building MCP Servers in Python & TypeScript
+> SDKs turn typed functions into tools; a stdio server must keep stdout for protocol messages, and teams share servers through project config.
 ? How are tool input schemas defined in the TypeScript SDK? → With Zod schemas in registerTool; the SDK converts them to JSON Schema for tools/list and validates incoming arguments.
 ? How do you add a server to Claude Code for the whole team? → Add it with project scope so it is stored in a committed .mcp.json; teammates approve it on first use.
 ? Why must a stdio server never print to stdout? → stdout carries the JSON-RPC stream; stray output corrupts messages, so logs go to stderr.
 
 ## Follow-ups: MCP Security, Authorization & Input Validation
+> Treat every tool call as untrusted input: validate it, never pass the client's token upstream, and watch for poisoned tool descriptions.
 ? What is token passthrough and why is it forbidden? → Forwarding the client's token to downstream APIs; it breaks audience checks, creates confused-deputy risks and bypasses upstream controls and auditing, so servers must obtain their own upstream credentials.
 ? What is tool poisoning? → Hiding malicious instructions in a tool's description or schema so the model follows them; mitigate by trusting only vetted servers, reviewing definitions, detecting changes and keeping humans in the loop.
 ? Why validate inputs if the schema already constrains them? → Schemas check shape, not intent: a valid string can still be ../../etc/passwd or an SQL fragment, and the model can be manipulated into sending it.
 
 ## Follow-ups: Anatomy of an AI Agent
+> An agent = model + tools + memory + instructions, and well-designed tools matter as much as the model.
 ? Short-term vs long-term memory? → Short-term memory is thread-scoped state saved by the checkpointer; long-term memory is a store shared across threads, organised by namespaces such as a user ID.
 ? Why does tool design matter so much? → The model only knows tools through their names, descriptions and schemas; ambiguous tools or noisy outputs cause wrong calls and wasted context.
 
 ## Follow-ups: Agent Patterns: ReAct, Plan-and-Execute & Reflection
+> ReAct thinks and acts step by step, plan-and-execute plans first, and reflection makes the agent critique and retry its own work.
 ? What is the Plan-and-Solve prompt? → A zero-shot prompt asking the model to first understand the problem and devise a plan, then carry it out step by step, reducing skipped steps compared with plain "think step by step".
 ? Self-Refine vs Reflexion? → Self-Refine iteratively critiques and rewrites one output within a task; Reflexion learns across attempts by writing reflections on failures, stored in episodic memory and used in the next trial.
 ? What is a critic-actor loop and how do you stop it? → An actor produces output and a separate critic evaluates it and gives feedback until it passes; stop on approval or after a maximum number of rounds, keeping the best version.
 ? Can LLMs reliably correct themselves? → Not without external feedback; self-correction works best when grounded in tests, tools or validators, while unguided self-critique can make answers worse.
 
 ## Follow-ups: Multi-Agent Systems
+> Specialised agents split the work: a supervisor delegates, or agents hand off to each other. More agents mean more cost and coordination.
 ? Explain the supervisor pattern. → A supervisor agent decomposes the task, routes sub-tasks to specialised worker agents, collects their results and decides the next step or finishes; workers report only to the supervisor.
 ? What is a handoff or swarm architecture? → A peer-to-peer design where each agent can transfer control to another agent better suited for the next part, without a central coordinator.
 
 ## Follow-ups: Agent Frameworks: LangGraph, CrewAI, AutoGen & LlamaIndex Workflows
+> LangGraph models agents as state graphs, CrewAI as role-based crews, AutoGen as conversing agents, LlamaIndex Workflows as event-driven steps.
 ? Describe LangGraph's programming model. → A graph of nodes that read and update a shared typed state, connected by normal and conditional edges (cycles allowed), with reducers for merging updates, checkpointers for persistence and interrupts for human input.
 ? What is AutoGen's approach and status? → Multi-agent conversation, with AgentChat teams like round-robin or selector group chats over an event-driven core; it is now in maintenance mode, with Microsoft Agent Framework as the successor.
 ? How do LlamaIndex Workflows work? → Async steps decorated with @step consume and emit typed events, starting from StartEvent and finishing with StopEvent, with a Context for shared state.
 ? When would you not use a framework? → For a single agent with a few tools and no need for persistence or complex orchestration; a plain tool-calling loop is simpler to understand, debug and maintain.
 
 ## Follow-ups: State Management, Checkpoints & Human-in-the-Loop
+> Checkpoints save the agent's state after each step, so a run can pause for a human, resume later or be replayed.
 ? What is a thread in LangGraph? → A thread_id that keys a sequence of checkpoints for one conversation or job; invoking with the same thread continues from its saved state.
 ? How does interrupt work? → interrupt() inside a node pauses execution and saves state, returning a payload to the caller; invoking again on the same thread with Command(resume=value) continues, and interrupt returns that value.

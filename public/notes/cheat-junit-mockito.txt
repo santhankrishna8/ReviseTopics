@@ -96,7 +96,7 @@ void others(Object o) { }
 ### Mockito
 
 ## Mocks, Stubs, Spies & Fakes
-> A **mock** is a fake object whose behaviour you script and whose calls you verify. A **stub** returns canned answers. A **spy** wraps a **real** object so you can override some methods. A **fake** is a simple working implementation (an in-memory repository).
+> A **mock** is a fake you script and then verify calls on. A **stub** just returns canned answers. A **spy** wraps a **real** object and overrides some methods. A **fake** is a simple working version (an in-memory repository).
 - Mock the **collaborators** (repositories, HTTP clients), not the class under test.
 - Do not mock simple value objects, DTOs, or types you do not own without a thin wrapper.
 - Too many mocks in one test usually signals a design problem.
@@ -308,7 +308,8 @@ class UserRepositoryTest {
 ### Interview Follow-ups
 
 ## Follow-ups: JUnit & Mockito
-? Unit vs integration vs end-to-end tests? → A unit test checks one class or method in isolation, with its dependencies mocked: fast and many. An integration test checks pieces working together (controller, database, Kafka) with real or containerised infrastructure. An end-to-end test drives the whole system like a user (Cypress, Playwright): slow and few. That shape is the test pyramid.
+> Unit tests check one class with fakes for its dependencies; JUnit runs and asserts, Mockito supplies the fakes.
+? Unit vs integration vs end-to-end tests? → Unit: one class in isolation, dependencies mocked; fast, so many. Integration: pieces together (controller, database, Kafka) on real or containerised infrastructure. End-to-end: the whole system driven like a user (Playwright, Cypress); slow, so few. That shape is the test pyramid.
 ? What are the main JUnit 5 annotations? → `@Test`, `@BeforeEach` and `@AfterEach` (around every test), `@BeforeAll` and `@AfterAll` (once per class, static), `@DisplayName`, `@Disabled`, `@Nested`, `@ParameterizedTest` with `@ValueSource` or `@CsvSource`, and `@ExtendWith` to plug in extensions like Mockito.
 ? Which assertions do you use? → `assertEquals(expected, actual)`, `assertTrue`, `assertNull` and `assertNotNull`, `assertThrows(Exception.class, () -> ...)` for exceptions, `assertAll` to report several failures together, and `assertTimeout`. Many teams use AssertJ: `assertThat(list).hasSize(3).contains("a")`.
 ? What is Mockito and why mock? → A library that creates fake versions of dependencies, so a unit test checks only the class under test, without a real database or remote service. You stub what the fake returns and verify how it was called.
@@ -325,6 +326,7 @@ class UserRepositoryTest {
 ? What is Testcontainers? → A library that starts real dependencies (PostgreSQL, Kafka, Redis) in Docker for integration tests, so tests run against the same database as production instead of H2.
 
 ## Follow-ups: JUnit Architecture & First Tests
+> JUnit 5 = Platform (launcher) + Jupiter (the API) + engines; Maven Surefire finds and runs the tests.
 ? What is a TestEngine? → The Platform's plug-in interface: an engine discovers tests written in its programming model and executes them. Jupiter, Vintage, Cucumber and Spock each provide one.
 ? How does Maven run JUnit tests? → The Surefire plugin runs in the test phase, uses the JUnit Platform launcher to discover classes such as *Test, runs them and writes reports to target/surefire-reports; a failing test fails the build.
 ? Why must @BeforeAll methods be static? → JUnit creates a new test-class instance per test method, so a method that runs once before all tests can't depend on an instance, unless the class uses @TestInstance(PER_CLASS).
@@ -334,6 +336,7 @@ class UserRepositoryTest {
 ? Where do tests live in a Maven project? → In src/test/java, in the same package as the code under test, with test-scoped dependencies that are never shipped in the application.
 
 ## Follow-ups: Annotations & Lifecycle
+> `@BeforeEach` runs before every test, `@BeforeAll` once (so it's static); `@Nested` groups related tests.
 ? @BeforeEach vs @BeforeAll? → @BeforeEach runs before every test method to give each test a fresh fixture; @BeforeAll runs once before all tests in the class for expensive shared setup and must be static by default.
 ? Does @AfterEach run when a test fails? → Yes. It runs after every test regardless of the outcome, which is why cleanup belongs there.
 ? What is @Nested used for? → Grouping related tests in inner classes that share and extend the outer setup, producing readable, hierarchical scenarios such as "when the cart is empty".
@@ -345,6 +348,7 @@ class UserRepositoryTest {
 ? What is the JUnit 5 extension model? → A single plug-in mechanism, applied with @ExtendWith, through which libraries hook into the test lifecycle and inject parameters. It replaced JUnit 4's runners and rules.
 
 ## Follow-ups: Assertions
+> Pass expected first, actual second, so failure messages read right; compare doubles with a tolerance.
 ? Why is the order of arguments in assertEquals important? → The first is the expected value and the second the actual one; the failure message reads "expected: <a> but was: <b>", so swapping them misleads whoever debugs the failure.
 ? How do you compare doubles in a test? → With a tolerance: assertEquals(expected, actual, delta), or AssertJ's isCloseTo; exact equality fails because of floating-point rounding.
 ? assertEquals vs assertSame? → assertEquals checks logical equality with equals(); assertSame checks that both references point to the same object.
@@ -354,6 +358,7 @@ class UserRepositoryTest {
 ? What happens when an assumption fails? → The test is aborted and reported as skipped rather than failed.
 
 ## Follow-ups: Parameterized Tests
+> Run one test with many inputs from `@ValueSource`, `@CsvSource` or `@MethodSource`; dynamic tests are built at runtime.
 ? Parameterized tests vs dynamic tests? → Parameterized tests have a fixed structure with data from sources and full lifecycle support; dynamic tests are generated at runtime by a @TestFactory and don't run @BeforeEach/@AfterEach per dynamic test.
 ? @ValueSource vs @CsvSource vs @MethodSource? → @ValueSource supplies one simple value per run; @CsvSource supplies several columns per row from inline text; @MethodSource supplies rows built in Java code, which allows complex objects.
 ? How do you pass null or empty values? → @NullSource, @EmptySource or @NullAndEmptySource; in @CsvSource an empty column is null, '' is an empty string, and nullValues defines a null marker.
@@ -361,6 +366,7 @@ class UserRepositoryTest {
 ? Where does a @CsvFileSource file live? → On the test classpath, usually src/test/resources, referenced as resources = "/file.csv".
 
 ## Follow-ups: Mockito Fundamentals
+> Mocks replace real dependencies so a test is fast and isolated: stubs return values, spies wrap real objects.
 ? Why do we mock dependencies in unit tests? → To test one class in isolation, quickly and deterministically, without real databases, networks or external services, and to simulate cases that are hard to produce for real, such as a payment failure.
 ? Mock vs stub vs spy vs fake? → A stub returns canned answers; a mock is also used to verify interactions; a spy wraps a real object and records or partly overrides calls; a fake is a lightweight working implementation such as an in-memory repository.
 ? How do you stub a void method to throw? → `doThrow(new X()).when(mock).voidMethod(args)`, because a void call can't be passed to when().
@@ -370,6 +376,7 @@ class UserRepositoryTest {
 ? What should you not mock? → Value objects and data classes, types you don't own (wrap third-party APIs behind your own interface and mock that), and the class under test itself.
 
 ## Follow-ups: Mockito Verification & ArgumentCaptor
+> `verify` checks calls and counts, InOrder checks order, and ArgumentCaptor grabs what was passed for assertions.
 ? How do you verify a method was called twice, or never? → `verify(mock, times(2)).method(args)` and `verify(mock, never()).method(args)`; atLeastOnce(), atMost(n) and only() are also available.
 ? How do you verify the order of calls? → Create an InOrder for the mocks involved and verify the calls through it in the expected sequence.
 ? Why use doReturn().when(spy) instead of when(spy.method())? → when(spy.method()) actually invokes the real method while stubbing, which may have side effects or throw; doReturn stubs without calling it.
@@ -377,6 +384,7 @@ class UserRepositoryTest {
 ? What are signs of over-mocking? → Tests that verify every internal call, break on refactoring without behaviour changes, mock value objects, or need many mocks for one class.
 
 ## Follow-ups: The Test Pyramid & Testing Strategy
+> Many fast unit tests, fewer integration tests, few slow E2E tests; Testcontainers runs the real database.
 ? Unit vs integration vs E2E tests? → Unit tests check one class in isolation with mocks; integration tests check components working with real infrastructure such as a database; E2E tests drive the whole deployed system as a user would.
 ? What is the ice-cream cone anti-pattern? → An inverted pyramid: mostly manual and UI tests and few unit tests, which makes feedback slow, expensive and flaky.
 ? Why use Testcontainers instead of H2 for integration tests? → Testcontainers runs the real database engine in Docker, so SQL, types and constraints behave exactly as in production; H2 only emulates other dialects and can hide bugs.

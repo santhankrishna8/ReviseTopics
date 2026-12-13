@@ -346,6 +346,7 @@ img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 ### Interview Follow-ups
 
 ## Follow-ups: HTML & CSS
+> Position controls where an element sits, specificity decides which rule wins, and responsive design adapts the layout to the screen.
 ? What are the position values? → `static` (default, normal flow), `relative` (offset from its normal place; becomes the reference for absolute children), `absolute` (taken out of the flow, positioned against the nearest positioned ancestor), `fixed` (against the viewport, stays put on scroll), `sticky` (normal until a scroll threshold, then sticks).
 ? What is specificity? → How the browser picks the winning rule when several match. Inline styles beat IDs, IDs beat classes, attributes and pseudo-classes, which beat elements and pseudo-elements. On a tie, the later rule wins. `!important` overrides all; avoid it.
 ? How do you make a site responsive? → Mobile-first CSS, fluid layouts with flex, grid and percentages, relative units (rem, %, vw), `max-width: 100%` on images, and media queries at breakpoints (`@media (min-width: 768px)`), plus container queries for components.
@@ -358,6 +359,7 @@ img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 ? id vs class? → An id must be unique per page and has high specificity; a class can be reused on many elements. Style with classes; keep ids for anchors, labels and JavaScript hooks.
 
 ## Follow-ups: HTML Document Structure & Semantics
+> Semantic tags (`article`, `section`, `strong`) tell browsers and screen readers what content means, not just how it looks.
 ? What does the doctype do? → It tells the browser to render in standards mode. Without it, pages render in quirks mode, which emulates old browser bugs such as the legacy box model.
 ? `<section>` vs `<article>` vs `<div>`? → `article` is self-contained content that could stand alone; `section` groups related content under a heading; `div` has no meaning and is only a styling container.
 ? `<strong>` vs `<b>`? → `strong` marks importance and is conveyed semantically; `b` only draws attention stylistically without implying importance.
@@ -367,6 +369,7 @@ img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 ? Why might a div inside a p break your layout? → A p can only contain phrasing content, so the parser closes the paragraph before the div, producing different DOM than you wrote.
 
 ## Follow-ups: Forms & Validation
+> HTML validation helps users, but the server must still validate; file uploads need `multipart/form-data`.
 ? What enctype do file uploads need? → `multipart/form-data` (FormData with fetch sets it automatically with the boundary).
 ? Is HTML validation enough? → No. It improves UX but is trivially bypassed; the server must validate everything again.
 ? `submit()` vs `requestSubmit()`? → `requestSubmit()` runs constraint validation and fires the submit event like a real user submission; `submit()` sends immediately and skips both.
@@ -375,6 +378,7 @@ img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 ? What is the Post/Redirect/Get pattern? → After a successful POST the server redirects to a GET page, so refreshing does not resubmit the form.
 
 ## Follow-ups: Accessibility (a11y)
+> Use native elements first, add ARIA only to fill gaps, and never hide focusable content with `aria-hidden`.
 ? What is the first rule of ARIA? → Do not use ARIA when a native HTML element or attribute provides the semantics and behaviour; ARIA only changes what is announced, not how things work.
 ? What does `aria-hidden="true"` do and when is it wrong? → It removes the element and its children from the accessibility tree. It is wrong on focusable or interactive content, because keyboard users can focus something screen readers cannot perceive.
 ? `aria-label` vs `aria-labelledby` vs `aria-describedby`? → aria-label supplies a name string; aria-labelledby names the element from other visible elements (and takes precedence); aria-describedby adds supplementary description such as hints or errors.
@@ -385,6 +389,7 @@ img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 ? What does POUR stand for? → Perceivable, Operable, Understandable, Robust: the four WCAG principles.
 
 ## Follow-ups: CSS Fundamentals: Selectors & the Box Model
+> `border-box` makes width include padding and border; vertical margins collapse unless a new formatting context separates them.
 ? Why use `box-sizing: border-box`? → Declared widths then equal rendered widths regardless of padding and border, which makes layouts and percentages predictable.
 ? What is margin collapsing? → Adjacent vertical margins of block boxes combine into a single margin equal to the larger one. It does not occur in flex or grid layouts, for horizontal margins, or across a BFC boundary.
 ? What is a block formatting context? → An independent layout region whose contents do not interact with outside floats or margins. `display: flow-root` is the clean way to create one.
@@ -393,6 +398,7 @@ img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 ? Why does width not apply to my span? → span is inline; inline boxes ignore width and height. Use inline-block, block, or make the parent a flex/grid container.
 
 ## Follow-ups: Cascade, Specificity & Inheritance
+> The cascade picks a winner by origin, layer, specificity, then order; no number of classes beats an ID.
 ? Can 11 classes override an ID? → No. Columns never overflow into each other, so any number of classes loses to one ID.
 ? What are cascade layers for? → Controlling precedence explicitly by layer order instead of fighting specificity, for example keeping resets and vendor CSS beneath components and utilities.
 ? What order does the cascade use? → Origin and importance, context, element-attached styles, layers, specificity, then order of appearance.
@@ -401,6 +407,7 @@ img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 ? When is `!important` acceptable? → For utility classes meant to always win and for overriding styles you do not control; elsewhere it hides specificity problems.
 
 ## Follow-ups: Flexbox
+> Flexbox lays items out in one direction; `flex: 1` shares the space, and `min-width: 0` lets items shrink.
 ? Main axis vs cross axis? → The main axis follows flex-direction (horizontal for row); the cross axis is perpendicular. justify-content aligns along the main axis, align-items along the cross axis.
 ? What does `flex: 1` mean? → `flex-grow: 1; flex-shrink: 1; flex-basis: 0%`, so items share space equally regardless of their content size.
 ? Why does my flex item overflow instead of shrinking? → Flex items default to `min-width: auto`, so they cannot shrink below their content's minimum width. Set `min-width: 0` (or overflow hidden) on the item.
@@ -409,17 +416,20 @@ img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 ? Is `order` safe to use? → Only for presentational reordering: keyboard and screen reader order still follow the DOM, so do not reorder meaningful content with it.
 
 ## Follow-ups: CSS Grid
+> Grid lays out rows and columns together; `minmax(0, 1fr)` stops overflow and subgrid lines up nested items.
 ? `auto-fit` vs `auto-fill`? → Both create as many tracks as fit. auto-fill keeps empty tracks; auto-fit collapses them so the remaining items stretch. They differ only when there are fewer items than tracks.
 ? Why use `minmax(0, 1fr)` instead of `1fr`? → `1fr` has an automatic minimum equal to the content's minimum size, so long content can blow out the track; `minmax(0, 1fr)` allows it to shrink.
 ? What does subgrid solve? → Aligning content inside nested grids (such as card headers and footers) to the parent grid's tracks.
 
 ## Follow-ups: Positioning, z-index & Stacking Contexts
+> Stacking contexts limit z-index; sticky needs room to scroll, and a transformed parent traps fixed children.
 ? What creates a stacking context? → The root, positioned elements with a z-index, fixed or sticky elements, opacity below 1, transforms, filters, isolation: isolate, mix-blend-mode, and a few other properties.
 ? Why does `position: sticky` not stick? → Missing top/bottom threshold, an ancestor with overflow hidden/auto creating a different scroll container, or a parent that is no taller than the sticky element.
 ? Why does my fixed element scroll with its parent? → An ancestor has transform, filter, perspective, contain or will-change, which makes it the containing block for fixed descendants.
 ? How do you centre an element of unknown size? → Grid or flex on the parent, or absolute positioning with top/left 50% and translate(-50%, -50%).
 
 ## Follow-ups: Responsive Design & Units
+> Design mobile-first, use container queries for components, and prefer `dvh` over `100vh` on phones.
 ? What is mobile-first CSS? → Writing base styles for small screens and layering min-width media queries for larger screens, which keeps the small-screen path simplest.
 ? Media queries vs container queries? → Media queries respond to the viewport; container queries respond to the size of a containing element, so reusable components adapt to wherever they are placed.
 ? Why does `100vh` cause problems on mobile? → It is based on the largest viewport (toolbars hidden), so content is hidden behind the browser UI. Use dvh or svh.
@@ -428,6 +438,7 @@ img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 ? Why mix rem into a `clamp()` font size? → So text still scales with browser zoom and user font settings; vw-only sizes ignore zoom.
 
 ## Follow-ups: Transitions, Transforms & Animations
+> Animate `transform` and `opacity` (no layout work), and respect `prefers-reduced-motion`.
 ? Which properties are cheapest to animate and why? → transform and opacity, because the compositor can update them without recalculating layout or repainting.
 ? Does a transform affect layout? → No. The element keeps its original space; only its rendering moves, so surrounding elements do not reflow.
 ? How do you respect users who dislike motion? → Use the prefers-reduced-motion media query to remove or shorten movement, keeping essential feedback such as fades.
@@ -435,6 +446,7 @@ img { max-width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
 ? Can you transition `display: none`? → Yes in modern browsers, using `transition-behavior: allow-discrete` (or `allow-discrete` in the transition shorthand) together with `@starting-style` for the entry state.
 
 ## Follow-ups: CSS Variables, BEM & SCSS
+> BEM names keep CSS predictable, `@use` replaces `@import` in Sass, and mixins copy code where `@extend` shares selectors.
 ? What is BEM and why use it? → Block__Element--Modifier naming. It keeps specificity flat and predictable, avoids coupling styles to DOM structure, and makes class purpose obvious.
 ? `@use` vs `@import` in Sass? → @use loads a module once with a namespace and private members; @import put everything in one global scope, could load files multiple times, and is deprecated.
 ? Mixin vs `@extend`? → A mixin copies declarations wherever it is included (can take arguments); @extend makes selectors share a rule set, which can produce unexpected selector combinations. Prefer mixins.

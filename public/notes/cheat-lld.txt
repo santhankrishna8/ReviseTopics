@@ -155,7 +155,7 @@ class TokenBucket {
 ## BookMyShow / Ticket Booking (Concurrency Focus)
 > **Requirements:** browse shows, select seats, pay, no double booking.
 - **Classes:** `Movie`, `Theatre`, `Screen`, `Show`, `Seat`, `Booking`, `Payment`, `User`.
-- **Core problem:** two users choosing the same seat. Use a **seat lock with expiry**: `lockSeats(show, seats, user)` is atomic (DB row lock or `UPDATE ... WHERE status='FREE'` returning 1 row), a timer releases it after ~5 minutes if payment fails, and `confirm` turns LOCKED into BOOKED.
+- **Core problem:** two users picking the same seat. Use a **seat lock with expiry**: `lockSeats` is atomic (`UPDATE ... WHERE status='FREE'` must hit 1 row), a timer frees it after ~5 minutes if payment fails, and `confirm` turns LOCKED into BOOKED.
 - **Patterns:** State for seat status (FREE, LOCKED, BOOKED), Strategy for pricing, Observer for confirmation messages.
 ! Atomic seat lock + expiry solves double booking.
 

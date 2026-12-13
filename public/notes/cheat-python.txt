@@ -82,7 +82,7 @@ d = {"a": 1}; d.get("z", 0); d.setdefault("k", []).append(1); d | {"b": 2}; d.it
 ```
 - Use a **set** to remove duplicates or test membership; a **tuple** for fixed records; a **dict** for lookups.
 ? List vs tuple? → Lists are mutable and for growing collections; tuples are immutable, hashable if their contents are, and signal "fixed record".
-? List vs tuple vs set vs dict? → A list is ordered and mutable, allows duplicates: `[1, 2, 2]`. A tuple is ordered and immutable, so it can be a dict key: `(1, 2)`. A set is unordered with unique items and O(1) membership: `{1, 2}`. A dict maps keys to values with O(1) average lookup and keeps insertion order (Python 3.7+).
+? List vs tuple vs set vs dict? → List: ordered, mutable, duplicates allowed (`[1, 2, 2]`). Tuple: ordered, immutable, so usable as a dict key (`(1, 2)`). Set: unique items, O(1) membership (`{1, 2}`). Dict: key → value, O(1) average lookup, keeps insertion order (3.7+).
 ! Membership in a set or dict is O(1), in a list O(n).
 
 ## How a Dict Works
@@ -362,7 +362,7 @@ def timer():
 ? What is the GIL and why does it exist? → A lock allowing one thread to execute Python bytecode at a time, which protects CPython's reference counting and keeps the interpreter simple.
 ? Does the GIL make Python code thread-safe? → No. Operations like `x += 1` are not atomic, so shared data still needs locks or queues.
 ? Threads or processes for CPU-bound work? → Processes. Threads cannot use more than one core for pure Python code.
-? What is the GIL? → The Global Interpreter Lock in CPython lets only one thread run Python bytecode at a time. Threads still help for I/O-bound work (network calls, LLM APIs) because the lock is released while waiting; for CPU-bound work use multiprocessing or C-backed libraries (NumPy). Python 3.13 added an optional free-threaded build without the GIL.
+? What is the GIL? → CPython's Global Interpreter Lock lets one thread run Python bytecode at a time. Threads still help I/O-bound work (network, LLM APIs) because waiting releases the lock; for CPU-bound work use multiprocessing or C libraries (NumPy). Python 3.13 adds an optional GIL-free build.
 ! One lock, one thread of bytecode at a time.
 
 ## Threads vs Processes vs asyncio
@@ -556,6 +556,7 @@ class LRU:                                          # O(1) get and put
 ### Interview Follow-ups
 
 ## Follow-ups: Python
+> Know mutable versus immutable, `==` (same value) versus `is` (same object), and how generators yield values lazily.
 ? Mutable vs immutable types? → Immutable: int, float, str, tuple, frozenset, bool, bytes; changing them creates a new object. Mutable: list, dict, set and most class instances; they change in place. Only immutable (hashable) objects can be dict keys or set items.
 ? == vs is? → `==` compares values; `is` compares identity (the same object in memory). `[1] == [1]` is True, `[1] is [1]` is False. Use `is` only for `None`: `if x is None`.
 ? What is a generator? What does yield do? → A function with `yield` returns a generator that produces values one at a time, pausing between them, instead of building the whole list in memory. Ideal for large files and streams, including streaming LLM tokens.
@@ -565,6 +566,7 @@ class LRU:                                          # O(1) get and put
 ? How do you run several API calls at once with asyncio? → `results = await asyncio.gather(fetch(a), fetch(b), fetch(c))`, or `asyncio.TaskGroup` (3.11+), with an `asyncio.Semaphore` to limit concurrency and respect rate limits.
 
 ## Follow-ups: Python Fundamentals & How It Runs
+> Python uses indentation for blocks, and its typing is dynamic (checked at runtime) but strong (no silent conversions).
 ? How does Python define code blocks? → By indentation after a colon, not braces. All statements in a block must share the same indentation (PEP 8: 4 spaces); inconsistent indentation raises IndentationError or TabError.
 ? Is Python dynamically or statically typed? Strong or weak? → Dynamically typed (types are checked at runtime and belong to objects) and strongly typed (no implicit conversion between unrelated types).
 ? `is` vs `==`? → `==` compares values via `__eq__`. `is` checks whether both names refer to the same object. Use `is` for `None` and other singletons.
@@ -575,6 +577,7 @@ class LRU:                                          # O(1) get and put
 ? What is `-7 // 2`? → `-4`, because `//` floors toward negative infinity rather than truncating toward zero.
 
 ## Follow-ups: Strings
+> Strings are immutable sequences: slice to reverse, `find` returns -1 where `index` raises, and `strip` removes characters, not a prefix.
 ? How do you reverse a string? → `s[::-1]`, or `"".join(reversed(s))`.
 ? `find` vs `index`? → Both return the first position. `find` returns -1 when not found, `index` raises `ValueError`.
 ? `strip("abc")` vs `removeprefix("abc")`? → `strip` removes any of the characters a, b, c from both ends repeatedly. `removeprefix` removes the exact prefix string once.
@@ -582,12 +585,14 @@ class LRU:                                          # O(1) get and put
 ? What does `f"{x=}"` print? → The expression text and its value, for example `x=42`. Handy for debugging.
 
 ## Follow-ups: Core Collections
+> Lists, dicts and sets cover most needs; `[[0]*3]*3` copies one inner list three times.
 ? How do you remove duplicates from a list keeping order? → `list(dict.fromkeys(items))`. `list(set(items))` loses order.
 ? `sort()` vs `sorted()`? → `sort()` is a list method that sorts in place and returns None. `sorted()` takes any iterable and returns a new list.
 ? Why does `[[0]*3]*3` behave strangely? → The outer `* 3` repeats a reference to the same inner list three times, so changing one row changes all. Use a comprehension.
 ? Is a set ordered? → No. Iteration order is arbitrary and can differ between runs for strings (hash randomisation). Use a dict or sort if order matters.
 
 ## Follow-ups: collections, heapq, bisect & Sorting
+> `defaultdict` and `Counter` save boilerplate, `heapq` gives a min-heap, and `sorted` with a key tuple sorts by several fields.
 ? `defaultdict` vs `dict.setdefault`? → Both supply defaults for missing keys. `defaultdict` does it automatically on every access, `setdefault` is explicit per call and always constructs the default argument.
 ? How do you sort by multiple keys with mixed order? → Return a tuple key and negate numeric fields for descending, or do two stable sorts (secondary key first).
 ? What does `zip(strict=True)` do? → Raises `ValueError` if the iterables have different lengths, instead of silently stopping at the shortest.
@@ -595,24 +600,28 @@ class LRU:                                          # O(1) get and put
 ? How do you binary search a sorted list? → The `bisect` module: `bisect_left` returns the insertion index. Check `i < len(a) and a[i] == x` to test membership.
 
 ## Follow-ups: Functions
+> Functions are objects: lambdas are one-expression defs, `*` and `/` force how arguments are passed, and there's no tail-call optimisation.
 ? Lambda vs def? → A lambda is an anonymous single-expression function. `def` supports statements, docstrings, annotations and has a proper name in tracebacks.
 ? What are keyword-only and positional-only parameters? → Parameters after `*` must be passed by keyword. Parameters before `/` must be passed positionally, which lets you rename them later without breaking callers.
 ? Does Python support tail-call optimisation? → No. Deep recursion hits the recursion limit (about 1000), so use iteration or an explicit stack.
 ? What does a function return without a return statement? → `None`.
 
 ## Follow-ups: Control Flow, Comprehensions & match
+> Python prefers try-first (EAFP), `match` matches structure not just values, and comprehensions build collections in one line.
 ? What is EAFP? → Easier to Ask Forgiveness than Permission: attempt the operation and handle exceptions instead of checking preconditions first. It is the idiomatic Python style.
 ? How is `match` different from a switch? → It matches structure (sequences, mappings, class attributes) and binds variables, supports guards, and bare names capture rather than compare.
 ? How do you flatten a list of lists? → `[x for sub in nested for x in sub]` or `list(itertools.chain.from_iterable(nested))`.
 ? How do you transpose a matrix? → `list(zip(*matrix))`, or `[list(r) for r in zip(*matrix)]` for lists.
 
 ## Follow-ups: File I/O & Context Managers
+> `with` closes resources even on error; never unpickle untrusted data, and prefer `pathlib` for paths.
 ? What happens if `__exit__` returns True? → The exception raised inside the with-block is suppressed.
 ? Why is `pickle` dangerous? → Unpickling can execute arbitrary code embedded in the data, so it must never be used on untrusted input. Use JSON for data exchange.
 ? `os.path` vs `pathlib`? → `pathlib` offers path objects with methods and the `/` operator, clearer and cross-platform. `os.path` is the older string-based API.
 ? What is the difference between modes `w`, `a` and `x`? → `w` truncates or creates, `a` appends or creates, `x` creates and fails if the file already exists.
 
 ## Follow-ups: Object-Oriented Python
+> Privacy is a naming convention (`_x`), `@property` adds logic behind an attribute, and class attributes are shared.
 ? Does Python have private variables? → Not enforced. A single underscore is a convention for internal use, a double underscore triggers name mangling to avoid accidental overrides in subclasses.
 ? Why use `@property`? → To expose attribute-style access while running code for validation, lazy computation or derived values, without breaking callers.
 ? Class attribute vs instance attribute? → A class attribute is shared by all instances. An instance attribute belongs to one object. Assigning through `self` creates an instance attribute that shadows the class one.
@@ -620,6 +629,7 @@ class LRU:                                          # O(1) get and put
 ? ABC vs Protocol? → An ABC requires explicit inheritance (nominal). A Protocol is satisfied by any class with the right methods (structural), which matches Python's duck typing.
 
 ## Follow-ups: Dunder Methods, Inheritance & MRO
+> Dunder methods plug classes into operators and built-ins; `super()` follows the MRO, and defining `__eq__` removes hashing.
 ? What does `super()` really do? → It returns a proxy that delegates to the next class after the current one in the instance's MRO, which may be a sibling class, not the direct parent.
 ? Why did my objects become unhashable after defining `__eq__`? → Defining `__eq__` sets `__hash__` to None, because the default identity hash would break the "equal objects have equal hashes" rule. Define `__hash__` from the same fields.
 ? What is operator overloading? → Defining dunder methods like `__add__` or `__lt__` so your objects work with operators. Return `NotImplemented` for unsupported operand types.
@@ -627,6 +637,7 @@ class LRU:                                          # O(1) get and put
 ? What does `__call__` do? → Makes instances callable like functions, useful for stateful callables and class-based decorators.
 
 ## Follow-ups: Iterators & Generators
+> An iterable can be looped; an iterator remembers where it is. Generators produce values lazily, and `yield from` delegates.
 ? Iterable vs iterator? → An iterable can produce an iterator via `__iter__` and can be looped over repeatedly. An iterator has `__next__`, keeps position, and is exhausted after one pass.
 ? What is a generator and why use it? → A function with `yield` that produces values lazily, keeping its state between calls. It uses constant memory, supports infinite sequences, and composes into pipelines.
 ? What does `yield from` do? → Delegates iteration to another iterable or generator, forwarding values, `send`, exceptions and the sub-generator's return value.
@@ -636,9 +647,11 @@ class LRU:                                          # O(1) get and put
 ? How do you process a 50 GB log file in Python? → Stream it with a generator pipeline (iterate lines lazily, filter and transform with generator expressions, aggregate incrementally), so memory stays constant.
 
 ## Follow-ups: Decorators
+> `lru_cache` stores results by argument, so every argument must be hashable.
 ? What does `lru_cache` require? → The function should be pure and all arguments hashable. It caches results keyed by arguments, evicting least recently used entries when `maxsize` is reached.
 
 ## Follow-ups: Modules, Packages & Environments
+> A module is a file, a package a folder of them; `__main__` code runs only when executed directly, and virtual environments isolate dependencies.
 ? Module vs package? → A module is a single `.py` file. A package is a directory of modules, usually with `__init__.py`, imported with dotted names.
 ? What does `if __name__ == "__main__"` do? → `__name__` is `"__main__"` when the file is run directly and the module name when imported, so the block runs only for direct execution (CLI entry, quick tests).
 ? pip vs conda vs poetry? → pip installs Python packages from PyPI. Poetry adds dependency resolution, lock files and packaging on top. Conda manages environments and binary packages including non-Python libraries.
@@ -648,11 +661,13 @@ class LRU:                                          # O(1) get and put
 ? What is `pip install -e .`? → An editable install: the package is installed by reference to your source tree so code changes take effect without reinstalling.
 
 ## Follow-ups: Exceptions
+> Catch specific exceptions, not bare `except`; `finally` runs unless the process dies, and asserts can be switched off.
 ? Why avoid a bare `except:`? → It catches `BaseException`, including `KeyboardInterrupt` and `SystemExit`, which makes programs hard to stop and hides bugs. Catch `Exception` or something narrower.
 ? When does `finally` not run? → Practically always runs, except when the process is killed hard (`os._exit`, SIGKILL, power loss) or the interpreter crashes.
 ? `assert` for validation? → No. Asserts can be disabled with `-O`. Raise `ValueError` or similar for input validation.
 
 ## Follow-ups: Concurrency: GIL, Threads & Processes
+> The GIL lets one thread run Python at a time, so threads suit I/O and processes suit CPU work.
 ? Why do threads still help for I/O? → Blocking I/O calls release the GIL, so other threads run while one waits on the network or disk.
 ? Concurrency vs parallelism? → Concurrency is structuring many tasks to make progress by interleaving. Parallelism is executing them literally at the same time on multiple cores.
 ? What is free-threaded Python? → A CPython build without the GIL (PEP 703), experimental in 3.13 and officially supported but optional in 3.14, allowing true multi-core threading at some single-thread cost.
@@ -660,6 +675,7 @@ class LRU:                                          # O(1) get and put
 ? How do threads communicate safely? → Through `queue.Queue` (producer-consumer), or shared data protected by `Lock`, `Event` and `Condition`.
 
 ## Follow-ups: asyncio
+> Coroutines take turns on one thread; TaskGroup cancels siblings on failure, and a Semaphore limits concurrency.
 ? `gather` vs `TaskGroup`? → Both run awaitables concurrently. TaskGroup gives structured concurrency: on the first failure it cancels the remaining tasks and raises an ExceptionGroup. gather by default propagates the first error without cancelling the others.
 ? What is a coroutine? → The object returned by calling an `async def` function. It runs only when awaited or wrapped in a Task, and can suspend at await points.
 ? How do you limit concurrent requests? → Wrap the request in `async with semaphore:` using `asyncio.Semaphore(n)`.
@@ -667,6 +683,7 @@ class LRU:                                          # O(1) get and put
 ? Is asyncio parallel? → No, it is concurrent on one thread. For CPU-bound work use processes.
 
 ## Follow-ups: Type Hints & Pydantic
+> Type hints are for tools, not runtime; Pydantic uses them to validate data, converting types unless strict.
 ? `Optional[int]` vs `int | None`? → Same meaning. `int | None` is the modern syntax (3.10+). Optional does not mean the parameter has a default.
 ? What is Pydantic? → A library that validates and parses data based on type hints, producing typed model objects or detailed validation errors. FastAPI uses it for requests and responses.
 ? What is lax vs strict mode in Pydantic? → Lax (default) coerces compatible inputs such as `"42"` to `42`. Strict rejects any input not already of the exact type.

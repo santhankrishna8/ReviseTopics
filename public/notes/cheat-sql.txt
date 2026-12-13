@@ -94,7 +94,7 @@ WHERE      yes           no              no
 speed      slower        fast            fast
 rollback   yes           depends on DB   no
 ```
-? DELETE vs TRUNCATE vs DROP? → DELETE removes chosen rows (with WHERE), logs each row, can be rolled back and fires triggers. TRUNCATE removes all rows quickly, resets identity counters, has no WHERE, and can't be rolled back in MySQL or Oracle (PostgreSQL and SQL Server can, inside a transaction). DROP removes the whole table, structure included.
+? DELETE vs TRUNCATE vs DROP? → DELETE: removes chosen rows (WHERE), logged per row, can roll back, fires triggers. TRUNCATE: removes all rows fast, resets identity, no WHERE; no rollback in MySQL or Oracle (PostgreSQL and SQL Server allow it in a transaction). DROP: removes the table itself.
 ! DELETE = erase some lines, TRUNCATE = wipe the whiteboard, DROP = throw the whiteboard away.
 
 ### Querying
@@ -175,7 +175,7 @@ FROM employees GROUP BY dept_id;
 
 ## AND, OR, NOT Precedence, Conversion & Gotchas
 > The subtle rules: `AND` binds tighter than `OR`, `NULL` is never equal to anything, and `NOT IN` with a `NULL` returns nothing.
-- Precedence: `NOT` > `AND` > `OR`; use parentheses. `NULL = NULL` is unknown, use `IS NULL`; `NOT IN` with a NULL in the list returns nothing (use `NOT EXISTS`). `COUNT(col)` skips NULLs. Integer division truncates. `CAST(x AS INT)` / `x::int`.
+- `NOT` > `AND` > `OR`, so use parentheses. `NULL = NULL` is unknown (use `IS NULL`); `NOT IN` with a NULL returns nothing (use `NOT EXISTS`). `COUNT(col)` skips NULLs. Integer division truncates. Cast with `CAST(x AS INT)` or `x::int`.
 - `RETURNING` (PostgreSQL) / `OUTPUT` (SQL Server) return rows from `INSERT/UPDATE/DELETE`.
 ! `a OR b AND c` means `a OR (b AND c)`.
 
@@ -326,7 +326,7 @@ CREATE INDEX idx_employees_dept ON employees (dept_id);
 - **Clustered index:** the table rows are physically stored in that order (one per table, usually the primary key). **Non-clustered:** a separate structure pointing to rows (many per table).
 - **Trade-off:** faster reads, slower INSERT/UPDATE/DELETE and extra storage.
 - **Composite index** `(a, b)` helps queries on `a` or `a + b`, not on `b` alone.
-? What is an index? Clustered vs non-clustered? → A sorted structure (usually a B+ tree) that finds rows without scanning the table, like a book's index. A clustered index sets the physical row order (one per table, usually the primary key). A non-clustered index is a separate structure pointing to rows (many allowed). Indexes speed up reads, slow down writes and use space.
+? What is an index? Clustered vs non-clustered? → A sorted structure (usually a B+ tree) that finds rows without a full scan, like a book's index. Clustered: sets the physical row order (one per table, usually the primary key). Non-clustered: a separate structure pointing to rows (many allowed). Faster reads, slower writes, extra space.
 ? What is an index and what does it cost? → A sorted structure that lets the database find rows without scanning the table. It speeds reads but slows every write, because each index must be updated, and it uses storage and memory.
 ? How does a B+tree index work? → A balanced tree where inner pages route searches and sorted leaf pages hold keys and row pointers, linked together. Lookups take a few page reads and range scans just walk the linked leaves.
 ? How many clustered indexes can a table have? → One, because rows can be physically ordered only one way. InnoDB always clusters by the primary key; PostgreSQL has none (tables are heaps).
@@ -457,7 +457,7 @@ UPDATE accounts SET bal = bal - 100, version = version + 1 WHERE id = 1 AND vers
 ## Scaling a Database: Pooling, Replication, Partitioning, Sharding
 > Scale in order of cost: tune queries and indexes, cache, pool connections, add read replicas, partition, and shard only when you must.
 - **Connection pooling** (HikariCP, PgBouncer): reuse connections; size about `cores*2 + disks`.
-- **Replication:** read replicas for read scale and failover (lag means stale reads). **Partitioning:** split one table by range/hash/list inside one DB (pruning, easier archiving). **Sharding:** split data across servers by a shard key (write scale; cross-shard joins are hard).
+- **Replication:** read replicas for read scale and failover (lag means stale reads). **Partitioning:** split a table inside one DB by range, hash or list. **Sharding:** split data across servers by a shard key (scales writes; cross-shard joins are hard).
 - Scaling path: indexes, query tuning, cache, pool, read replicas, partitioning, then sharding.
 ! Cheapest fix first; shard last.
 
@@ -835,6 +835,7 @@ GROUP BY user_id, grp;
 ### Interview Follow-ups
 
 ## Follow-ups: SQL
+> SQL splits into sub-languages (DDL, DML, DQL…); know your types and joins.
 ? DDL vs DML vs DQL vs DCL vs TCL? → DDL defines structure: CREATE, ALTER, DROP, TRUNCATE. DML changes data: INSERT, UPDATE, DELETE. DQL reads: SELECT. DCL controls access: GRANT, REVOKE. TCL controls transactions: COMMIT, ROLLBACK, SAVEPOINT.
 ? CHAR vs VARCHAR? → CHAR(n) always stores n characters, padded with spaces: good for fixed codes like country codes. VARCHAR(n) stores only what you put, up to n: for names and emails.
 ? What are the types of joins? → INNER: only matching rows from both tables. LEFT: all left rows plus matches (NULL where none). RIGHT: the reverse. FULL OUTER: all rows from both. CROSS: every combination. Self join: a table joined to itself (employee to manager).
@@ -844,6 +845,7 @@ GROUP BY user_id, grp;
 ? How do you speed up a slow query? → Run EXPLAIN to see the plan; index the WHERE, JOIN and ORDER BY columns; select only the columns you need, not `*`; don't wrap indexed columns in functions; paginate; and watch for N+1 queries from the application.
 
 ## Follow-ups: SQL & Relational Database Basics
+> SQL is declarative: say what you want, the database decides how. MySQL is one product that runs it.
 ? What is SQL and why is it called declarative? → The standard language for relational databases. You state the result you want, not the steps; the optimiser picks the execution plan.
 ? What is the difference between SQL and MySQL? → SQL is the language and standard. MySQL is a database product (an RDBMS) that implements SQL plus its own extensions.
 ? Name the SQL sub-languages. → DDL (CREATE, ALTER, DROP, TRUNCATE), DML (INSERT, UPDATE, DELETE, MERGE), DQL (SELECT), DCL (GRANT, REVOKE) and TCL (COMMIT, ROLLBACK, SAVEPOINT).
@@ -851,6 +853,7 @@ GROUP BY user_id, grp;
 ? Surrogate vs natural key? → A natural key comes from the data (email); a surrogate key is generated (identity or UUID). Surrogates are stable and compact, so they are the usual PK, with a unique constraint on the natural key.
 
 ## Follow-ups: Data Types, DDL & Constraints
+> Use DECIMAL for money, and let constraints and foreign keys keep data valid (cascades with care).
 ? DECIMAL vs FLOAT? → DECIMAL is exact base-10 arithmetic, required for money. FLOAT is approximate binary floating point; it is faster and smaller but has rounding errors.
 ? What does ON DELETE CASCADE do, and when is it dangerous? → Deleting a parent row automatically deletes its children. It is dangerous on deep hierarchies, where one delete can silently remove a large amount of data.
 ? What is referential integrity? → The guarantee that every foreign key value matches an existing parent key, enforced by FK constraints.
@@ -858,6 +861,7 @@ GROUP BY user_id, grp;
 ? Which timestamp type should you use? → An absolute, time-zone-aware type stored in UTC: TIMESTAMPTZ in PostgreSQL, DATETIMEOFFSET or UTC DATETIME2 in SQL Server, and in MySQL TIMESTAMP (watch its 2038 limit) or DATETIME holding UTC values.
 
 ## Follow-ups: DML: INSERT, UPDATE, DELETE & Upsert
+> Batch your inserts, get new ids with RETURNING, and always check the WHERE before an UPDATE or DELETE.
 ? How do you insert many rows efficiently? → Use multi-row INSERT statements in one transaction, or bulk loaders (COPY, LOAD DATA INFILE, BULK INSERT). Avoid one round trip and one commit per row.
 ? How do you get the id of a row you just inserted? → PostgreSQL `RETURNING id`, SQL Server `OUTPUT inserted.id` or `SCOPE_IDENTITY()`, MySQL `LAST_INSERT_ID()`.
 ? What happens if you run UPDATE without WHERE? → Every row in the table is updated. Protect yourself with a SELECT preview, a transaction and safe-update settings.
@@ -868,6 +872,7 @@ GROUP BY user_id, grp;
 ? INSERT INTO ... SELECT vs SELECT ... INTO? → INSERT INTO ... SELECT appends query results into an existing table. SELECT ... INTO (SQL Server) creates a new table from the results.
 
 ## Follow-ups: Basics: SELECT, FROM, WHERE, ORDER BY, LIMIT
+> SQL runs FROM and WHERE before SELECT, so aliases aren't visible there yet; row order needs ORDER BY.
 ? Why can't I use a column alias in WHERE? → WHERE is evaluated before SELECT, so the alias doesn't exist yet. Repeat the expression, or wrap the query in a subquery or CTE. ORDER BY can use it because it runs after SELECT.
 ? Is the order of rows guaranteed without ORDER BY? → No. Tables are unordered sets; without ORDER BY the database returns rows in whatever order its plan produces.
 ? DISTINCT vs GROUP BY? → `SELECT DISTINCT a, b` and `GROUP BY a, b` return the same rows. Use GROUP BY when you also compute aggregates per group, DISTINCT when you just want unique rows.
@@ -876,6 +881,7 @@ GROUP BY user_id, grp;
 ? What is the difference between WHERE and ORDER BY on performance? → WHERE reduces rows early and can use indexes to avoid reading the table. ORDER BY needs a sort unless an index already provides the order, which is why `ORDER BY ... LIMIT` queries benefit from an index on the sort column.
 
 ## Follow-ups: Filtering: AND, OR, NOT, IN, BETWEEN, LIKE, NULL
+> NULL means unknown: compare with IS NULL, and beware NOT IN with NULLs. BETWEEN includes both ends.
 ? Why does `WHERE col = NULL` return nothing? → Comparing anything with NULL yields UNKNOWN, not TRUE, and WHERE only keeps TRUE rows. Use `IS NULL`.
 ? Explain the NOT IN NULL problem. → If the subquery returns a NULL, `x NOT IN (..., NULL)` expands to `... AND x <> NULL`, which is UNKNOWN for every row, so nothing is returned. Use NOT EXISTS or add `WHERE col IS NOT NULL` to the subquery.
 ? Is BETWEEN inclusive? → Yes, at both ends. For timestamps use a half-open range (`>= start AND < next_day`) to avoid missing the last day.
@@ -887,6 +893,7 @@ GROUP BY user_id, grp;
 ? What is three-valued logic? → SQL conditions can be TRUE, FALSE or UNKNOWN (because of NULL). WHERE, HAVING and JOIN ON keep only TRUE; CHECK constraints reject only FALSE, so a NULL passes a CHECK.
 
 ## Follow-ups: Built-in Functions & NULL Handling
+> COALESCE picks the first non-null value, NULLIF avoids divide-by-zero, and date functions differ by database.
 ? COALESCE vs ISNULL? → COALESCE is standard, takes any number of arguments and returns the type with the highest precedence among them. ISNULL is SQL Server-only, takes two arguments and uses the first argument's type, which can truncate the replacement.
 ? How do you avoid a divide-by-zero error? → Wrap the divisor in NULLIF: `a / NULLIF(b, 0)` returns NULL instead of failing, and COALESCE can turn that NULL into 0 if needed.
 ? How do you get the year from a date in each database? → `EXTRACT(YEAR FROM d)` in PostgreSQL, MySQL and Oracle; `YEAR(d)` in MySQL and SQL Server; `DATEPART(year, d)` in SQL Server.
@@ -897,6 +904,7 @@ GROUP BY user_id, grp;
 ? How do you format a date as text? → `TO_CHAR` in PostgreSQL and Oracle, `DATE_FORMAT` in MySQL, `FORMAT` or `CONVERT` with a style in SQL Server. Do formatting in the application when possible.
 
 ## Follow-ups: Aggregations: COUNT, SUM, AVG, MIN, MAX, GROUP BY, HAVING
+> Aggregates skip NULLs except COUNT(*); every selected column must be grouped or aggregated.
 ? COUNT(*) vs COUNT(1) vs COUNT(column)? → COUNT(*) and COUNT(1) both count all rows and perform the same. COUNT(column) counts only rows where that column is not NULL.
 ? How do aggregates handle NULL? → SUM, AVG, MIN, MAX and COUNT(col) ignore NULLs; COUNT(*) counts every row. On no rows at all, COUNT gives 0 and the rest give NULL.
 ? Why do I get "column must appear in the GROUP BY clause"? → A selected column is neither grouped nor aggregated, so each group has several possible values for it. Add it to GROUP BY or wrap it in an aggregate (MIN, MAX, STRING_AGG).
@@ -905,6 +913,7 @@ GROUP BY user_id, grp;
 ? Why does my department with no employees show a count of 1? → COUNT(*) after a LEFT JOIN counts the NULL-extended row. Count a column from the right table, such as COUNT(e.id), which ignores NULL.
 
 ## Follow-ups: Joins: INNER, LEFT, RIGHT, FULL & More
+> Joins combine rows by a key; LEFT JOIN with IS NULL finds missing rows, and CROSS JOIN multiplies them.
 ? How do you find rows in table A that are not in table B? → `LEFT JOIN B ... WHERE B.key IS NULL`, `WHERE NOT EXISTS (SELECT 1 FROM B WHERE ...)`, or `SELECT key FROM A EXCEPT SELECT key FROM B`. Avoid NOT IN when B's column can be NULL.
 ? How many rows does a CROSS JOIN return? → The product of the row counts: 9 employees CROSS JOIN 4 departments gives 36 rows.
 ? JOIN vs UNION? → A join combines columns from related tables row by row. A union stacks the rows of two compatible queries.
@@ -912,10 +921,12 @@ GROUP BY user_id, grp;
 ? Can you join on something other than equality? → Yes. ON accepts any boolean condition: ranges (BETWEEN), inequalities and even functions. These are called non-equi or theta joins.
 
 ## Follow-ups: Subqueries
+> A derived table is a subquery in FROM; LATERAL lets a subquery use columns from the row before it.
 ? What is a derived table? → A subquery in the FROM clause that acts as a temporary, unnamed table for the outer query. It needs an alias in most databases.
 ? What is LATERAL or CROSS APPLY? → A FROM subquery that can reference earlier tables in the same FROM, evaluated per row. It is the clean way to get, say, the latest two orders for each customer.
 
 ## Follow-ups: CASE WHEN & CTEs
+> CASE adds if-else logic (NULL when nothing matches), CTEs name steps, and CASE inside aggregates pivots data.
 ? What is the difference between a simple and a searched CASE? → A simple CASE compares one expression against values with equality (`CASE status WHEN 'x' THEN ...`). A searched CASE evaluates independent boolean conditions (`CASE WHEN salary > 100 THEN ...`) and can test ranges and NULL.
 ? What does CASE return if nothing matches and there's no ELSE? → NULL.
 ? How do you pivot rows into columns? → Conditional aggregation: one `SUM(CASE WHEN category = 'x' THEN amount END)` or `COUNT(CASE ...)` per output column, grouped by the row key. SQL Server and Oracle also have PIVOT.
@@ -925,6 +936,7 @@ GROUP BY user_id, grp;
 ? Can you use CASE in WHERE and ORDER BY? → Yes. It is just an expression: it can drive custom sort orders and conditional filters, though plain AND and OR conditions are often clearer in WHERE.
 
 ## Follow-ups: Window Functions: ROW_NUMBER, RANK & PARTITION BY
+> Window functions compute across related rows but keep every row: rankings, top-N per group, running totals.
 ? PARTITION BY vs GROUP BY? → GROUP BY collapses each group into one output row. PARTITION BY defines groups for a window function but keeps every input row, adding the group-level result to each.
 ? How do you get the top 3 earners per department? → `DENSE_RANK() OVER (PARTITION BY dept_id ORDER BY salary DESC)` in a CTE, then `WHERE rnk <= 3`. Use ROW_NUMBER if you need exactly three rows even with ties.
 ? How do you compute a running total? → `SUM(amount) OVER (ORDER BY order_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`, with PARTITION BY for per-group totals.
@@ -933,9 +945,11 @@ GROUP BY user_id, grp;
 ? Why does LAST_VALUE return the current row? → The default frame ends at the current row. Extend it with `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING`.
 
 ## Follow-ups: Views, Stored Procedures, Functions & Triggers
+> Views save queries, procedures run logic in the database, and triggers fire on changes.
 ? What are inserted and deleted in SQL Server? → Pseudo-tables available inside triggers: inserted holds the new row versions, deleted holds the old ones. An UPDATE fills both.
 
 ## Follow-ups: Normalization & Schema Design
+> Normal forms remove duplicated data step by step, based on which columns determine which.
 ? Explain 1NF, 2NF and 3NF. → 1NF: atomic values, no repeating groups, a key. 2NF: 1NF plus no non-key column depending on only part of a composite key. 3NF: 2NF plus no non-key column depending on another non-key column.
 ? What is the difference between 3NF and BCNF? → 3NF allows a dependency X → Y when Y is part of a candidate key. BCNF requires the left side of every functional dependency to be a super key. They differ only with overlapping candidate keys.
 ? What is a functional dependency? → A rule X → Y meaning each value of X determines exactly one value of Y, such as employee_id → name.
@@ -945,6 +959,7 @@ GROUP BY user_id, grp;
 ? What is a star schema? → A central fact table holding measurable events (sales lines) with foreign keys to surrounding dimension tables (date, product, store, customer) that describe them.
 
 ## Follow-ups: Transactions, ACID & Isolation Levels
+> A transaction is all or nothing; isolation levels trade away anomalies (dirty, non-repeatable, phantom reads) for speed.
 ? What is a transaction? → A sequence of operations executed as one unit of work: either all of its changes are committed or none are.
 ? Explain ACID. → Atomicity (all or nothing), Consistency (constraints always hold), Isolation (concurrent transactions don't interfere beyond the chosen level) and Durability (committed data survives crashes, thanks to the write-ahead log).
 ? What are dirty reads, non-repeatable reads and phantom reads? → A dirty read sees uncommitted data. A non-repeatable read gets a different value when re-reading a row another transaction updated. A phantom read gets different rows when re-running a range query after another transaction inserted or deleted rows.
@@ -956,10 +971,12 @@ GROUP BY user_id, grp;
 ? Why is NOLOCK dangerous in SQL Server? → It reads uncommitted data, so results can include rolled-back changes, and during page splits it can skip rows or read them twice.
 
 ## Follow-ups: Indexing Deep Dive
+> Composite indexes work left to right; GIN, GiST and BRIN suit special data like arrays, geometry and huge tables.
 ? What is the leftmost prefix rule? → A composite index on (a, b, c) can seek on a, (a, b) or (a, b, c), but not on b or c alone, because the index is sorted by a first.
 ? GIN vs GiST vs BRIN? → GIN is an inverted index for multi-valued data (JSONB, arrays, full text). GiST is a balanced search tree for geometry, ranges and nearest-neighbour search. BRIN keeps min/max per block range for huge, naturally ordered tables.
 
 ## Follow-ups: EXPLAIN & Performance Tuning
+> Read the plan (EXPLAIN ANALYZE runs it), find the slow step, then index, rewrite or cut the data.
 ? How would you optimise a slow query? → Reproduce it, run EXPLAIN ANALYZE, find the expensive nodes (full scans, bad row estimates, big sorts, key lookups), then add or fix indexes, make predicates sargable, fetch fewer rows and columns, refresh statistics, and re-measure.
 ? EXPLAIN vs EXPLAIN ANALYZE? → EXPLAIN shows the estimated plan without running the query. EXPLAIN ANALYZE executes it and reports actual times and row counts.
 ? Name the join algorithms. → Nested loop (small outer input with an indexed inner side), hash join (large unsorted equality joins) and merge join (inputs sorted on the join key).

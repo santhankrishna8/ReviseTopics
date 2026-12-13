@@ -147,7 +147,7 @@ Weeks 7-8  practice: 2-3 timed problems a week, drawn on paper
 > **Requirements:** create a short link, redirect fast, optional custom alias and expiry, basic analytics. **Read-heavy** (about 100 reads per write), highly available, links must not collide.
 - **Estimate:** 100M new links a month is about 40 writes/s and about 4,000 reads/s. Five years is 6 billion links times about 0.5 KB, about 3 TB (a KV store handles it; shard by key).
 - **API:** `POST /links {url, alias?, ttl?}` returns the short URL. `GET /{key}` returns **301/302** to the long URL.
-- **Key generation:** a **7-character base62** key gives 62^7, about 3.5 trillion. Options: (1) a **counter** turned into base62, with each app server leasing a **range** of ids to avoid a central bottleneck; (2) a **random key** with a uniqueness check and retry; (3) a hash of the URL with collision handling (same URL, same key).
+- **Key generation:** 7 base62 characters give 62^7 ≈ 3.5 trillion keys. Options: a **counter** in base62 (each server leases an id **range**, so no central bottleneck), a **random key** with a uniqueness check, or a **hash** of the URL with collision handling.
 - **Storage:** key-value (DynamoDB, Cassandra) or SQL sharded by key hash. Index only the key.
 - **Read path:** CDN or **Redis** cache for hot keys (about 20% of keys serve 80% of traffic), then the DB.
 - **Redirect code:** **301** is cached by browsers (less load, but you lose analytics); **302** goes through you every time, so analytics and expiry work.
@@ -160,7 +160,7 @@ Weeks 7-8  practice: 2-3 timed problems a week, drawn on paper
 ## Walk-through: News Feed
 > **Requirements:** post content, follow users, see a ranked feed of followed users' posts, low read latency. **Read-heavy**; eventual consistency is fine (a post may appear a few seconds late).
 - **Data:** users, **follow graph** (who follows whom), posts (sharded by post or user id), media in **object storage + CDN**.
-- **Fan-out on write (push):** when a user posts, a worker copies the post id into every follower's **feed list** (Redis sorted set, capped to about 800). Reads are one cheap lookup. Cost: a post by someone with 10M followers is 10M writes.
+- **Fan-out on write (push):** when a user posts, workers add the post id to every follower's **feed list** (Redis sorted set, ~800 items). Reading is one cheap lookup; the cost is 10M writes for a user with 10M followers.
 - **Fan-out on read (pull):** compute the feed at read time by merging recent posts of the people you follow. Cheap writes, expensive reads.
 - **Hybrid (the answer):** push for normal users, **pull for celebrities**, merge both at read time.
 - **Flow:** post service stores the post, publishes to **Kafka**, fan-out workers update feeds asynchronously; the feed service reads the id list, **hydrates** posts from cache or DB, applies ranking and returns a page.
@@ -325,7 +325,7 @@ Pizza p = new Pizza.Builder().size(12).cheese().build();            // Builder: 
 
 ## Structural: Adapter, Decorator, Facade, Proxy, Composite
 > Structural patterns control **how objects fit together**: adapt interfaces, wrap to add behaviour, simplify a subsystem, control access, treat trees uniformly.
-- **Adapter:** make an incompatible interface fit (legacy API wrapper). **Decorator:** add behaviour by wrapping (`new BufferedReader(new FileReader(..))`). **Facade:** one simple entry to a complex subsystem. **Proxy:** stand-in that controls access (lazy load, cache, auth; Spring AOP). **Composite:** treat a tree of objects like one (folders and files).
+- **Adapter:** make an interface fit. **Decorator:** wrap to add behaviour (`BufferedReader`). **Facade:** one simple entry to a complex subsystem. **Proxy:** a stand-in that controls access (lazy load, cache, Spring AOP). **Composite:** treat a tree like one object (folders and files).
 ! Adapter changes the interface, Decorator adds behaviour, Proxy controls access.
 
 ## Behavioural: Strategy, Observer, Command, State, Template
@@ -335,7 +335,7 @@ interface Discount { double apply(double p); }
 class Checkout { Discount d; double total(double p) { return d.apply(p); } }     // Strategy: swap algorithms at runtime
 subject.subscribe(e -> notifyUser(e));                                           // Observer: one-to-many events
 ```
-- **Strategy:** interchangeable algorithms. **Observer:** subscribers notified of changes (event listeners, Kafka). **Command:** request as an object (undo, queues). **State:** behaviour changes with state (order status). **Template Method:** fixed skeleton, steps overridden. **Iterator:** traverse without exposing structure. **Chain of Responsibility:** pass a request along handlers (filters).
+- **Strategy:** swappable algorithms. **Observer:** notify subscribers of changes. **Command:** a request as an object (undo, queues). **State:** behaviour follows state (order status). **Template Method:** fixed skeleton, custom steps. **Iterator:** traverse without exposing internals. **Chain of Responsibility:** pass along handlers (filters).
 ! Many `if/else` on a type means Strategy or State.
 
 ## LLD Interview Approach
@@ -354,7 +354,7 @@ subject.subscribe(e -> notifyUser(e));                                          
 
 ## Distributed Patterns
 > The patterns that make multi-service systems reliable: **saga**, **outbox**, **circuit breaker**, **bulkhead**, idempotency and retries with backoff.
-- **Saga:** a chain of local transactions with compensating actions. **Outbox:** write the event in the same DB transaction, then publish it. **CQRS:** separate read and write models. **Event sourcing:** store events, derive state. **Idempotency keys:** make retries safe. **Two-phase commit:** strong but blocking, rarely used.
+- **Saga:** local transactions plus compensations. **Outbox:** save the event in the same DB transaction, publish later. **CQRS:** separate read and write models. **Event sourcing:** store events, derive state. **Idempotency keys:** safe retries. **Two-phase commit:** strong but blocking, rarely used.
 ! Saga for cross-service workflows; outbox for reliable events.
 
 ## Counting, Unique IDs & Probabilistic Structures

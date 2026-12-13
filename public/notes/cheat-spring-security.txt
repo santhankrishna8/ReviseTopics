@@ -376,30 +376,33 @@ Securing only the UI (hiding buttons) not the backend            always enforce 
 ### Interview Follow-ups
 
 ## Follow-ups: Authentication, Authorization & JWT
+> Authentication asks who you are, authorization what you may do; JWTs carry that identity without a server session.
 ? 401 vs 403? → 401 Unauthorized means not authenticated: no token, or a bad or expired one. 403 Forbidden means authenticated but not allowed: a USER calling an ADMIN endpoint.
-? Session-based vs token-based authentication? → Session: the server stores the login and gives the browser a session-id cookie. Simple and easy to revoke, but the server holds state. Token (JWT): the server signs a token and stores nothing; the client sends it on every request. Scales across servers and suits SPAs, mobile and microservices, but is harder to revoke early.
+? Session-based vs token-based authentication? → Session: the server keeps the login and the browser holds a session-id cookie; simple and easy to revoke, but stateful. Token (JWT): the server signs a token and stores nothing; it scales across servers and suits SPAs, mobile and microservices, but is hard to revoke early.
 ? What is a JWT? → A JSON Web Token: a compact, signed string of three Base64URL parts, `header.payload.signature`. The server creates it at login; the client sends it as `Authorization: Bearer <token>`; the server verifies the signature and expiry instead of looking up a session, which makes it stateless.
 ? What is inside a JWT? What do we encode? → Header: the algorithm (`{"alg":"HS256","typ":"JWT"}`). Payload: claims such as `sub` (user id), `roles`, `iat` (issued at), `exp` (expiry), `iss` (issuer), `aud` (audience). Signature: HMAC-SHA256 of header + payload with the server's secret (or RSA with a private key). Header and payload are encoded, not encrypted.
 ? Is a JWT encrypted? Can someone read it? → No. A normal JWT (JWS) is only Base64URL-encoded, so anyone can decode and read it (jwt.io). They can't change it: editing the payload breaks the signature. So never put passwords or secrets in it. To hide the content, use JWE (an encrypted JWT).
 ? How does the server verify a JWT? → Split the token, recompute the signature over header + payload with the key, and compare. Then check `exp` (not expired), `iss` and `aud` (issued by us, for us). If all pass, trust the claims and build the logged-in user from them.
-? Access token vs refresh token? → The access token is short-lived (5–15 minutes) and sent on every API call. The refresh token is long-lived (days), sent only to the refresh endpoint, and stored and revocable on the server. When the access token expires, the client trades the refresh token for a new one, with no new login.
+? Access token vs refresh token? → Access token: short-lived (5–15 minutes), sent on every call. Refresh token: long-lived (days), sent only to the refresh endpoint, stored and revocable on the server. When the access token expires, the refresh token gets a new one without logging in again.
 ? HS256 vs RS256? → HS256: one shared secret signs and verifies, so any service that verifies can also mint tokens. RS256: sign with a private key, verify with a public key (published as a JWKS), so microservices only need the public key. Use RS256 when many services verify.
 ? How does Spring Security work? → Every request passes the SecurityFilterChain before the controller. An authentication filter reads the credentials or token, an AuthenticationManager verifies them, and the result goes in the SecurityContext. Then the authorization filter checks the rules (`authorizeHttpRequests`). Failures become 401 or 403.
-? How do you implement JWT authentication in Spring Boot? → 1. A login endpoint checks the username and password with the AuthenticationManager and returns a signed JWT. 2. A `OncePerRequestFilter` reads the `Authorization` header, validates the token and puts an Authentication with the roles into the SecurityContext. 3. A SecurityFilterChain bean makes the API stateless, permits `/auth/**`, requires authentication elsewhere, and adds the filter before `UsernamePasswordAuthenticationFilter`. (Built-in alternative: `oauth2ResourceServer().jwt()`.)
+? How do you implement JWT authentication in Spring Boot? → 1. A login endpoint checks credentials with the AuthenticationManager and returns a signed JWT. 2. A `OncePerRequestFilter` validates the `Authorization` header and puts the user and roles in the SecurityContext. 3. A stateless SecurityFilterChain permits `/auth/**`, secures the rest, and adds the filter before `UsernamePasswordAuthenticationFilter`. (Built-in: `oauth2ResourceServer().jwt()`.)
 ? How does Angular send the token and protect routes? → An HTTP interceptor (`HttpInterceptorFn`) clones each request and adds `Authorization: Bearer <token>`; register it with `provideHttpClient(withInterceptors([authInterceptor]))`. A route guard (`CanActivateFn`) checks login or role and redirects to `/login`. Guards are for user experience only: the backend must still check every request.
 ? How are passwords stored? → Never in plain text and never encrypted: hashed with a slow, salted algorithm such as BCrypt or Argon2 (`BCryptPasswordEncoder`). At login the entered password is hashed and compared with the stored hash.
 ? What is RBAC? → Role-Based Access Control: permissions are given to roles (ADMIN, MANAGER, USER), and users get roles. In Spring: `hasRole("ADMIN")` in URL rules or `@PreAuthorize("hasRole('ADMIN')")` on methods.
 ? How do you log out or revoke a JWT? → The client deletes the token and the server revokes the refresh token. Because the access token is short-lived, it simply expires. If it must die immediately, keep a denylist of token ids (`jti`) in Redis until they expire, or bump a per-user token version.
 ? Where should Angular store the JWT? → Safest: an HttpOnly, Secure, SameSite cookie (JavaScript can't read it, so XSS can't steal it), or the access token in memory with the refresh token in an HttpOnly cookie. localStorage is simple and common, but any XSS script can read it. Say the trade-off in the interview.
 ? Hashing vs encryption vs encoding? → Encoding changes the format for transport and anyone can reverse it (Base64). Encryption hides data and can be reversed with a key (AES, RSA). Hashing is one-way: it cannot be reversed, only compared (BCrypt, SHA-256).
-? What is OAuth 2.0? How is it different from JWT? → OAuth 2.0 is a protocol for delegated authorization: a user lets an app use their data at another service ('Login with Google') without sharing their password; the app gets an access token. JWT is just a token format; OAuth often uses JWTs as access tokens. OpenID Connect adds login (an ID token) on top of OAuth.
+? What is OAuth 2.0? How is it different from JWT? → OAuth 2.0 is delegated authorization: you let an app use your data elsewhere ('Login with Google') without giving it your password; it gets an access token. JWT is only a token format (OAuth often uses it). OpenID Connect adds login (an ID token) on top.
 
 ## Follow-ups: Security Fundamentals
+> Adding the starter locks every endpoint by default; you configure it with a SecurityFilterChain bean.
 ? 401 vs 403? → 401 means the request is not authenticated (missing or invalid credentials); 403 means the user is authenticated but lacks permission.
 ? What happens when you add spring-boot-starter-security with no configuration? → All endpoints require authentication, with a default user and generated password, form login and HTTP Basic enabled, CSRF protection on and security headers added.
 ? What replaced WebSecurityConfigurerAdapter? → Declaring SecurityFilterChain beans (and other beans like UserDetailsService and PasswordEncoder) configured with the lambda DSL.
 
 ## Follow-ups: The Security Filter Chain
+> Every request passes a chain of filters; you add your own filter at a chosen spot in that chain.
 ? Explain the Spring Security filter chain. → A DelegatingFilterProxy servlet filter hands over to the FilterChainProxy bean, which picks the first SecurityFilterChain matching the request and runs its ordered filters (context loading, CSRF, authentication, exception translation, authorization) before the DispatcherServlet.
 ? What is DelegatingPasswordEncoder? → A PasswordEncoder that prefixes hashes with an algorithm id, verifies hashes of any supported algorithm and encodes new ones with the current default, enabling gradual algorithm migration.
 ? How do you add a custom filter? → Implement a filter (usually extending OncePerRequestFilter) and register it with http.addFilterBefore/After/At relative to a known filter class.
@@ -408,6 +411,7 @@ Securing only the UI (hiding buttons) not the backend            always enforce 
 ? Which filter makes the final authorization decision? → AuthorizationFilter, at the end of the chain, using the rules from authorizeHttpRequests.
 
 ## Follow-ups: Core Interfaces: Authentication, SecurityContext, UserDetails
+> SecurityContextHolder holds the current user; the AuthenticationManager delegates to providers that check credentials.
 ? What is the SecurityContextHolder? → The holder of the SecurityContext (and so the current Authentication) for the current thread, using a ThreadLocal by default.
 ? How does authentication work internally for form login? → UsernamePasswordAuthenticationFilter creates an unauthenticated token, AuthenticationManager (ProviderManager) delegates to DaoAuthenticationProvider, which loads UserDetails and checks the password hash; on success the authenticated token is stored in the SecurityContext (and session).
 ? AuthenticationManager vs AuthenticationProvider? → AuthenticationManager is the entry point API; ProviderManager implements it by delegating to AuthenticationProviders, each handling one authentication type.
@@ -416,16 +420,19 @@ Securing only the UI (hiding buttons) not the backend            always enforce 
 ? How do you get the current user in a controller? → Add an @AuthenticationPrincipal parameter (or Authentication/Principal), or read SecurityContextHolder.getContext().getAuthentication().
 
 ## Follow-ups: Password Hashing
+> Use a slow, salted hash (bcrypt, argon2); fast hashes like SHA-256 are easy to brute-force.
 ? Why is SHA-256 a bad password hash? → It is designed to be fast, so attackers can test billions of guesses per second on GPUs; password hashing must be deliberately slow and salted.
 ? What is a salt? → A random value unique per password mixed into the hash so identical passwords produce different hashes and precomputed rainbow tables are useless.
 ? What does the bcrypt strength parameter do? → It is the log2 of the number of rounds; each increment doubles the hashing time (default 10).
 
 ## Follow-ups: Configuring HttpSecurity
+> Configure with a lambda DSL; rules match top-down so put specific paths first, and STATELESS means no session.
 ? How do you configure Spring Security in Spring Boot 3? → Declare a SecurityFilterChain bean built from HttpSecurity with the lambda DSL (authorizeHttpRequests, authentication mechanism, session policy, CSRF, CORS), plus beans like PasswordEncoder and UserDetailsService.
 ? Does the order of requestMatchers matter? → Yes. Rules are evaluated top to bottom and the first match decides, so specific rules go before general ones and anyRequest() comes last.
 ? What does SessionCreationPolicy.STATELESS do? → Spring Security neither creates nor uses an HTTP session to store the SecurityContext; each request must authenticate itself, typically with a token.
 
 ## Follow-ups: Method-Level Security
+> `@PreAuthorize` checks before a method runs, `@PostAuthorize` after; it works through proxies, so internal calls skip it.
 ? @PreAuthorize vs @Secured vs @RolesAllowed? → @PreAuthorize supports SpEL expressions (roles, authorities, arguments, bean calls); @Secured and @RolesAllowed (JSR-250) only list roles. @PreAuthorize is the most flexible.
 ? @PreAuthorize vs @PostAuthorize? → PreAuthorize checks before the method runs; PostAuthorize runs the method and checks the returned object (returnObject), useful for ownership checks on loaded data.
 ? Why might method security be ignored? → It is not enabled (@EnableMethodSecurity), the object is not a Spring bean, or the method is called from inside the same class so the proxy is bypassed.
@@ -433,6 +440,7 @@ Securing only the UI (hiding buttons) not the backend            always enforce 
 ? How do you test secured methods? → With @WithMockUser or @WithUserDetails on tests, or MockMvc request post-processors like jwt() and user(), asserting 403/401 for unauthorised cases.
 
 ## Follow-ups: JWT Fundamentals
+> A JWT is header.payload.signature, signed not encrypted; always check signature, expiry, issuer and audience.
 ? What is a JWT made of? → Three Base64URL-encoded parts separated by dots: a header (algorithm, key id), a payload of claims, and a signature over the header and payload.
 ? Is a JWT encrypted? → A normal signed JWT (JWS) is only encoded and signed, so anyone can read it; JWE is the encrypted variant.
 ? What claims should be validated? → The signature with an expected algorithm and key, exp and nbf, iss, and aud, before trusting any other claim.
@@ -441,20 +449,23 @@ Securing only the UI (hiding buttons) not the backend            always enforce 
 ? Why should JWTs be short-lived? → They cannot easily be revoked once issued, so a short expiry limits the damage if one is stolen; refresh tokens provide longer sessions.
 
 ## Follow-ups: JWT Authentication Flow, Refresh Tokens & Revocation
-? Walk me through JWT authentication in a Spring Boot API. → The client logs in and gets a short-lived access token and a refresh token, then sends the access token as a Bearer header. BearerTokenAuthenticationFilter and a JwtDecoder validate signature, expiry and issuer, build a JwtAuthenticationToken with authorities and put it in the SecurityContext. Authorization rules then apply. On expiry, the client calls the refresh endpoint.
+> Short-lived access tokens plus rotating refresh tokens; revoke early with a denylist or by short expiry.
+? Walk me through JWT authentication in a Spring Boot API. → Login returns a short-lived access token and a refresh token; the client sends the access token as a Bearer header. `BearerTokenAuthenticationFilter` with a `JwtDecoder` checks signature, expiry and issuer and puts a `JwtAuthenticationToken` in the SecurityContext; then authorization rules apply. On expiry, call the refresh endpoint.
 ? What is refresh token rotation? → Issuing a new refresh token on every refresh and invalidating the old one; reuse of an old token signals theft and revokes the whole family.
 ? How do you revoke a JWT before it expires? → Keep access tokens short, revoke refresh tokens, and if immediate revocation is required, check a jti denylist or a per-user token version on each request, or switch to opaque tokens with introspection.
 ? Where should a SPA store tokens? → Prefer a BFF that keeps tokens server-side with an HttpOnly session cookie; otherwise keep the access token in memory and the refresh token in an HttpOnly, Secure, SameSite cookie. Avoid localStorage for sensitive applications because XSS can read it.
 ? What happens on logout with JWTs? → The client discards tokens and the server revokes the refresh token (and, if needed, denylists the current access token's jti until it expires).
 
 ## Follow-ups: Full-Stack Login: JWT Filter in Spring Boot + Angular Interceptor & Guards
-? Walk me through JWT login in a Spring Boot + Angular app. → Angular posts the credentials to `/auth/login`; Spring's AuthenticationManager checks them against the BCrypt hash and JwtService returns a signed token (username, roles, expiry). Angular stores it and an interceptor adds `Authorization: Bearer` to every call. On the server, a OncePerRequestFilter validates the token and fills the SecurityContext; URL rules and `@PreAuthorize` decide access. Angular guards keep users off pages they can't use; a 401 sends them to login.
+> The Angular interceptor attaches the token, guards protect routes, and a Spring filter validates the token on every request.
+? Walk me through JWT login in a Spring Boot + Angular app. → Angular posts credentials to `/auth/login`; Spring checks the BCrypt hash and returns a signed JWT (username, roles, expiry). An Angular interceptor adds `Authorization: Bearer` to every call. On the server a `OncePerRequestFilter` validates it; URL rules and `@PreAuthorize` decide access. Angular guards hide pages; a 401 sends the user to login.
 ? Why extend OncePerRequestFilter? → It guarantees the filter runs exactly once per request, even when the request is forwarded or dispatched again inside the servlet container, so the token is not parsed twice.
 ? Why add the filter before UsernamePasswordAuthenticationFilter? → So the user is already authenticated from the token before Spring's own login filter and the authorization checks run.
 ? Are Angular guards enough to protect admin pages? → No. Guards only control navigation in the browser and anyone can bypass them. The backend must check roles on every request; guards just give a better user experience.
 ? What does the frontend do with an expired token? → The interceptor sees the 401 and either calls the refresh endpoint and retries the request, or logs the user out and redirects to login.
 
 ## Follow-ups: OAuth 2.0: Roles & Grant Types
+> OAuth lets an app act for a user without their password; SPAs use the authorization code flow with PKCE.
 ? What is OAuth 2.0? → An authorization framework letting a client obtain limited, scoped access to a resource on behalf of a user (or itself) via tokens from an authorization server, without sharing the user's credentials.
 ? Name the OAuth 2.0 roles. → Resource owner, client, authorization server and resource server.
 ? Which grant type should a SPA use? → Authorization Code with PKCE (ideally via a backend-for-frontend); the Implicit grant is deprecated.
@@ -464,12 +475,14 @@ Securing only the UI (hiding buttons) not the backend            always enforce 
 ? JWT vs opaque access tokens? → JWTs are self-contained and validated locally (fast, hard to revoke); opaque tokens are references validated by introspection at the authorization server (central control and instant revocation, extra network call).
 
 ## Follow-ups: OpenID Connect
+> OIDC adds login on top of OAuth: the ID token says who you are, the access token what you may call.
 ? ID token vs access token? → The ID token is a JWT for the client describing the authenticated user (audience is the client); the access token is for the resource server and carries scopes. Do not use one in place of the other.
 ? What is the nonce in OIDC? → A random value the client sends in the authorization request and checks in the ID token, tying the token to that login and preventing replay.
 ? What is the discovery document? → The JSON at /.well-known/openid-configuration listing the provider's endpoints, JWKS URI, supported scopes, claims and algorithms, letting clients configure themselves from the issuer URI.
 ? How do you add "Login with Google" to Spring Boot? → Add spring-boot-starter-oauth2-client, configure the google registration with client id, secret and scopes, and enable http.oauth2Login().
 
 ## Follow-ups: Spring Boot as an OAuth2 Resource Server
+> Point `issuer-uri` at the provider and Spring checks token signatures and claims, mapping scopes to authorities.
 ? What does issuer-uri do? → Spring fetches the issuer's discovery document to find the JWKS endpoint and validates that tokens' iss matches, enabling signature verification and key rotation automatically.
 ? What does Spring validate in a JWT by default? → The signature (via JWKS or a configured key), exp and nbf with clock skew, and iss when configured with an issuer; audience requires an extra validator or property.
 ? How are scopes mapped to authorities? → JwtAuthenticationConverter turns scope/scp claim values into authorities prefixed SCOPE_; customise it to map roles from other claims.

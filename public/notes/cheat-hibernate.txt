@@ -3,7 +3,7 @@
 ### Basics
 
 ## ORM, JPA, Hibernate & Spring Data JPA
-> **ORM** maps Java objects to database tables. **JPA** (Jakarta Persistence) is the **specification** (interfaces and annotations). **Hibernate** is the most popular **implementation**. **Spring Data JPA** sits on top and generates repositories, so you write almost no DAO code.
+> **ORM** maps Java objects to tables. **JPA** is the **specification**; **Hibernate** is its most popular **implementation**; **Spring Data JPA** sits on top and generates repositories, so you write almost no DAO code.
 - **JDBC:** you write SQL and map `ResultSet` rows by hand.
 - **JPA/Hibernate:** you work with objects; Hibernate generates the SQL.
 - **Spring Data JPA:** `interface UserRepository extends JpaRepository<User, Long>` gives CRUD for free.
@@ -237,7 +237,7 @@ void rename(Long id, String title) {
 ! Change a managed entity inside a transaction and Hibernate writes it for you.
 
 ## persist vs merge vs save vs saveAndFlush
-> **persist** (JPA): new entity only, returns void. **merge** (JPA): copies state of a detached or new object onto a managed one and returns it. **save** (Spring Data): calls `persist` if the entity is new, else `merge`. **saveAndFlush** also flushes immediately.
+> **persist**: new entity only, returns void. **merge**: copies a detached object's state onto a managed copy and returns that. **save** (Spring Data): `persist` if new, else `merge`. **saveAndFlush**: save, then flush now.
 - "New" is decided by the id (null) or `@Version` (null) or `Persistable`.
 - `merge` with an assigned id first does a `SELECT`; use `persist` for known-new entities.
 - `getReferenceById` returns a proxy; `findById` returns an `Optional` and hits the database.
@@ -487,6 +487,7 @@ spring.datasource.hikari.leak-detection-threshold=20000
 ### Interview Follow-ups
 
 ## Follow-ups: JPA & Hibernate
+> An entity is a class mapped to a table; Spring Data repositories, relationship annotations and the persistence context do the rest.
 ? What is an entity? Which annotations are required? → A Java class mapped to a table. It needs `@Entity`, an `@Id` field and a no-argument constructor. Common extras: `@Table(name = ...)`, `@Column`, `@GeneratedValue`, `@Enumerated(EnumType.STRING)`, `@Transient` (not stored).
 ? CrudRepository vs JpaRepository? → `CrudRepository` gives basic save, find, delete and count. `PagingAndSortingRepository` adds paging and sorting. `JpaRepository` extends both and adds JPA extras: `flush`, `saveAndFlush`, batch deletes, `findAll` returning a List.
 ? What are the relationship annotations? → `@OneToOne`, `@OneToMany`, `@ManyToOne`, `@ManyToMany`. Example: one Department has many Employees (`@OneToMany(mappedBy = "department")`), and each Employee has one Department (`@ManyToOne` with `@JoinColumn(name = "dept_id")`).
@@ -498,18 +499,21 @@ spring.datasource.hikari.leak-detection-threshold=20000
 ? findById vs getReferenceById? → `findById` queries now and returns an `Optional` (empty if missing). `getReferenceById` (the old `getOne`, Hibernate's `load`) returns a lazy proxy without a query; it throws `EntityNotFoundException` only when you touch it. Use the reference to set a foreign key cheaply.
 
 ## Follow-ups: ORM, JPA & Hibernate
+> JPA is the standard, Hibernate implements it, and the persistence context tracks the entities loaded in a transaction.
 ? What is ORM? → Object-relational mapping: a technique and tooling that maps classes to tables and objects to rows, generating SQL and managing identity, relationships, change tracking and caching.
 ? JPA vs Hibernate? → JPA (Jakarta Persistence) is the standard specification and API; Hibernate is an implementation of it with extra proprietary features. Code against JPA, use Hibernate features where needed.
 ? What is the persistence context? → The set of managed entities tracked by an EntityManager, guaranteeing one instance per row, acting as a first-level cache and unit of work flushed to the database.
 ? Should you use ddl-auto=update in production? → No. Use versioned migrations with Flyway or Liquibase and set ddl-auto to validate or none.
 
 ## Follow-ups: Mapping Entities
+> An entity needs `@Entity`, an `@Id` and a no-arg constructor; prefer SEQUENCE ids and store enums as strings.
 ? What are the requirements for a JPA entity? → @Entity, a primary key (@Id), a public or protected no-argument constructor, and a non-final class and persistent methods so the provider can create proxies.
 ? IDENTITY vs SEQUENCE? → IDENTITY relies on an auto-increment column, so ids are known only after insert and JDBC batch inserts are disabled; SEQUENCE fetches ids in advance (in blocks with an allocation size), enabling batching and better performance.
 ? Why use EnumType.STRING? → ORDINAL stores the enum's position, which silently corrupts data when constants are added or reordered; STRING stores the name.
 ? What is an @Embeddable? → A value type without its own identity whose fields are stored as columns in the owning entity's table, such as Address or Money.
 
 ## Follow-ups: Entity Relationships
+> The owning side holds the foreign key, the other side says `mappedBy`, and helper methods keep both sides in sync.
 ? What is the owning side of a relationship? → The side whose changes Hibernate uses to write the foreign key (or join table); in one-to-many/many-to-one it is the @ManyToOne side. The other side uses mappedBy and is ignored for writes.
 ? What does mappedBy mean? → It marks the inverse side of a bidirectional relationship and names the field on the owning side that maps it.
 ? Why add helper methods like addItem? → To keep both sides of a bidirectional association consistent in memory, since only the owning side is persisted but the object graph should stay correct.
@@ -518,6 +522,7 @@ spring.datasource.hikari.leak-detection-threshold=20000
 ? Unidirectional @OneToMany: what is the problem? → Without a join column it uses an extra join table and issues more SQL; a bidirectional mapping with mappedBy or a @ManyToOne with queries is more efficient.
 
 ## Follow-ups: Cascades, orphanRemoval & Fetch Types
+> To-one relations load eagerly by default, to-many lazily. Prefer LAZY, and use orphanRemoval to delete children you detach.
 ? What are the default fetch types? → @ManyToOne and @OneToOne default to EAGER; @OneToMany and @ManyToMany default to LAZY.
 ? Why prefer LAZY fetching? → EAGER always loads associations even when unused, cannot be turned off per query, and often causes N+1 queries; LAZY plus explicit fetching per use case gives control.
 ? orphanRemoval vs CascadeType.REMOVE? → REMOVE deletes children when the parent is deleted; orphanRemoval also deletes a child as soon as it is removed from the parent's collection.
@@ -526,6 +531,7 @@ spring.datasource.hikari.leak-detection-threshold=20000
 ? Where should cascades be declared? → On the parent side of true parent-child aggregates (usually @OneToMany), never from a child towards a shared parent.
 
 ## Follow-ups: Entity Lifecycle & the Persistence Context
+> Entities move between new, managed, detached and removed; `persist`, `merge`, `find` and `getReference` move them.
 ? Describe the JPA entity lifecycle states. → Transient (new, not tracked), managed/persistent (tracked by an open persistence context), detached (previously managed, no longer tracked) and removed (scheduled for deletion).
 ? persist vs merge? → persist makes a new instance managed and returns nothing; merge copies the state of a detached or new instance onto a managed instance and returns that managed copy, leaving the argument detached.
 ? find vs getReference? → find queries (or uses the context) and returns the entity or null; getReference returns an uninitialised proxy without querying, throwing EntityNotFoundException later if the row does not exist.
@@ -533,30 +539,35 @@ spring.datasource.hikari.leak-detection-threshold=20000
 ? When does Hibernate flush? → With FlushMode.AUTO, before transaction commit and before executing queries that might depend on pending changes, or when flush() is called explicitly.
 
 ## Follow-ups: Spring Data JPA Repositories
+> Repositories build queries from method names; `@Modifying` marks update queries, and `save()` inserts or merges depending on whether the entity is new.
 ? How do derived query methods work? → Spring Data parses the method name (find...By, keywords like And, Between, Containing, OrderBy) and builds the JPQL query automatically.
 ? What does @Modifying do? → Marks a @Query as an UPDATE or DELETE; such bulk queries bypass the persistence context, so clear it (clearAutomatically) to avoid stale entities, and run inside a transaction.
 ? How does save() decide between insert and update? → It checks whether the entity is new (null id or null version); new entities are persisted, others merged.
 ? What are projections? → Query results shaped as interfaces or DTOs containing only selected fields, avoiding full entity loading for read-only use cases.
 
 ## Follow-ups: The N+1 Query Problem
+> N+1 is one query for the list plus one per row; spot it in the SQL log and fix it with JOIN FETCH or an entity graph.
 ? How do you detect N+1 queries? → Enable SQL logging or Hibernate statistics, look for repeated statements, and add tests or tooling that assert the number of queries per use case.
 ? JOIN FETCH vs @EntityGraph? → Both load associations in the same query; JOIN FETCH is written in JPQL, @EntityGraph declares attribute paths on the method (or as named graphs) without writing the query.
 ? Why does paging a collection fetch join warn about in-memory pagination? → Joined collection rows multiply results so SQL LIMIT would cut entities apart; Hibernate fetches all rows and pages in memory. Page ids first and fetch in a second query.
 ? What is MultipleBagFetchException? → An error when fetching two or more List collections simultaneously; use Sets, separate queries, or batch fetching.
 
 ## Follow-ups: Caching: First-Level, Second-Level & Query Cache
+> The first-level cache is per session, the second-level cache is shared and opt-in, and the query cache rarely pays off.
 ? What breaks the second-level cache? → Updates outside Hibernate (other apps, native SQL or bulk updates without eviction) and multiple nodes with local caches; use invalidation or distributed caches and evict on bulk operations.
 ? How does the query cache work and why is it rarely useful? → It caches the result ids of a query for given parameters and relies on the L2 cache for entities; it is invalidated whenever any involved table changes, so it suits only repeated queries on stable data.
 ? Which concurrency strategy for reference data? → READ_ONLY for data that never changes; READ_WRITE for updatable data requiring consistency; NONSTRICT_READ_WRITE when brief staleness is acceptable.
 ? Hibernate L2 cache vs Spring @Cacheable? → L2 caches entity data transparently inside the ORM; Spring's @Cacheable caches arbitrary method results such as DTOs at the service layer, with explicit keys and eviction.
 
 ## Follow-ups: Transactions with @Transactional
+> Propagation decides whether a method joins or starts a transaction; `readOnly` skips dirty checking for faster reads.
 ? REQUIRED vs REQUIRES_NEW? → REQUIRED joins the existing transaction (one shared outcome); REQUIRES_NEW suspends it and runs an independent transaction that commits or rolls back separately.
 ? What is UnexpectedRollbackException? → Thrown at commit when the transaction was marked rollback-only by an inner participant (for example an inner REQUIRED method threw a runtime exception that the outer method swallowed).
 ? What does readOnly = true do? → Signals a read-only transaction: Hibernate disables dirty checking and flushing, and infrastructure may route it to a read replica. It is an optimisation hint, not a security guarantee.
 ? Explain isolation levels. → READ_UNCOMMITTED allows dirty reads; READ_COMMITTED prevents them; REPEATABLE_READ also prevents non-repeatable reads; SERIALIZABLE prevents phantoms by behaving as if transactions ran sequentially.
 
 ## Follow-ups: Locking: Optimistic vs Pessimistic
+> Optimistic locking detects conflicts with a `@Version` column; pessimistic locking blocks others with `SELECT ... FOR UPDATE`.
 ? How does @Version work? → Hibernate adds the version to the WHERE clause of updates and increments it; if no row matches because another transaction changed it, an OptimisticLockException is thrown.
 ? What SQL does PESSIMISTIC_WRITE produce? → SELECT ... FOR UPDATE (database-specific), taking an exclusive row lock held until the transaction ends.
 ? How do you handle an OptimisticLockException? → Roll back and retry the business operation with fresh data (bounded retries), or return 409/412 so the client reloads and reapplies changes.

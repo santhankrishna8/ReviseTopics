@@ -62,7 +62,7 @@
 ! Freeze the giant, train a small add-on.
 
 ## LoRA: Low-Rank Adaptation
-> **LoRA** freezes the model and trains only a tiny add-on: instead of updating the huge weight matrix **W**, it learns a small low-rank update **ΔW = B·A** (rank r, often 8–64). The result is **W + ΔW**.
+> **LoRA** freezes the model and trains a tiny add-on: instead of updating the huge weight matrix **W**, it learns a small low-rank update **ΔW = B·A** (rank 8–64). The model then uses **W + ΔW**.
 ```text
 W (d × k) frozen        A: r × k     B: d × r      ΔW = B · A       output = W·x + (α / r)·B·A·x
 parameters trained: r × (d + k)  instead of  d × k
@@ -138,7 +138,7 @@ parameters trained: r × (d + k)  instead of  d × k
 - **Regression checks**: general ability, safety refusals and previous tricky cases (catastrophic forgetting).
 - Compare **cost and latency** too. If a good prompt on a cheaper model matches it, do not fine-tune.
 ? How do you evaluate a fine-tuned model? → Held-out set, against the best prompted baseline, plus regression and safety checks and a cost and latency comparison.
-? Walk me through fine-tuning an open model with QLoRA. → Prepare chat-format JSONL with train and validation splits. Load the base model in 4-bit NF4 (bitsandbytes). Configure LoRA (rank ~16, all linear layers). Train with TRL's SFTTrainer for 1–3 epochs at ~2e-4, with assistant-only loss, watching validation loss. Save the adapter, test it against the base model, then merge it or serve it as a LoRA adapter in vLLM.
+? Walk me through fine-tuning an open model with QLoRA. → Prepare chat-format JSONL (train/validation). Load the base in 4-bit NF4 (bitsandbytes), add LoRA (rank ~16, all linear layers), and train with TRL's SFTTrainer for 1–3 epochs at ~2e-4 with assistant-only loss. Test the adapter against the base, then merge it or serve it in vLLM.
 ! The baseline you must beat is a well-prompted model, not the untuned one.
 
 ## Serving, Cost and Maintenance
@@ -172,38 +172,46 @@ parameters trained: r × (d + k)  instead of  d × k
 ### Interview Follow-ups
 
 ## Follow-ups: Fine-Tuning & When to Train
+> RAG for knowledge, fine-tuning for behaviour, training from scratch almost never; objectives range from SFT to preference tuning.
 ? When do you need RAG and when do you need fine-tuning? → RAG fixes knowledge problems: private, changing or large data, citations, permissions. Fine-tuning fixes behaviour problems: a consistent format or tone, a specialised task (classification, extraction), a house style, or a small cheap model doing a big model's job. Need both? Fine-tune for behaviour, RAG for facts.
 ? When would you train a model from scratch? → Almost never. Only for a new modality or an under-served language, strict sovereignty or licensing needs, or a tiny special-purpose model, and only with a huge dataset, millions of dollars of compute and a research team.
 ? What are the main fine-tuning objectives? → SFT (learn from prompt → ideal response pairs), preference tuning (DPO, ORPO, KTO, RLHF from chosen vs rejected answers), reinforcement fine-tuning with a grader or verifiable reward, and distillation (learn from a larger teacher's outputs).
 
 ## Follow-ups: The Decision Ladder: Prompt, RAG, Fine-Tune or Train?
+> Climb only as far as needed: prompt, then RAG, then fine-tune. Fine-tuning pays when a small tuned model replaces a big one at volume.
 ? When does fine-tuning save money? → When a high-volume, narrow task can move from a large model with a long prompt to a small fine-tuned model with a short prompt. Cheaper per token, fewer tokens and lower latency outweigh the training and hosting costs.
 
 ## Follow-ups: RAG vs Fine-Tuning: Where Each Fits
+> RAG brings facts at query time, fine-tuning shapes behaviour; RAFT trains a model to use retrieved documents well.
 ? Compare RAG and fine-tuning in 30 seconds. → RAG adds knowledge at query time: fresh, citable, permission-aware, easy to update; it costs retrieval latency and longer prompts. Fine-tuning changes behaviour (format, tone, task skill, a good-enough small model); it costs labelled data, training and retraining. Facts → RAG, behaviour → fine-tuning, often both.
 ? Can fine-tuning reduce hallucinations? → It can reduce format errors and teach the model to say "I don't know" or to cite context (as in RAFT). But fine-tuning in new facts often increases confident hallucination about those facts. Grounding with RAG is the main tool against factual hallucination.
 ? What is RAFT? → Retrieval-Augmented Fine-Tuning: fine-tune the model on questions paired with retrieved documents (relevant ones plus distractors) and answers that cite the relevant document. The model gets better at using the context and ignoring noise in your domain.
 ? Your model gives correct facts but the wrong format 15% of the time. What do you do? → First use structured outputs or a JSON Schema, a clearer prompt and examples, plus validation and repair. If it still fails on hard cases, fine-tune on a few hundred to a few thousand correct examples, especially if moving to a smaller model.
 
 ## Follow-ups: Fine-Tuning Methods: Full, LoRA, QLoRA & PEFT
-? Explain the maths of LoRA. → Freeze the pre-trained weight W₀ and add a trainable low-rank product B·A (rank r much smaller than the matrix), scaled by α/r. B starts at zero, so training begins from the base model. Only A and B train (a fraction of a percent of the parameters), and B·A can be merged into W₀ at the end.
+> Full fine-tuning updates every weight; LoRA and QLoRA train small adapters, usually on the attention and MLP layers.
+? Explain the maths of LoRA. → Freeze W₀ and add a trainable low-rank product B·A (rank r far below the matrix size), scaled by α/r. B starts at zero, so training starts from the base model. Only A and B train (well under 1% of parameters), and B·A can be merged into W₀ at the end.
 ? Which layers should LoRA target? → Applying it to all linear layers (attention q, k, v, o and the MLP projections) generally gives the best quality. Attention-only is cheaper but weaker. Tune the rank to the task difficulty.
 ? Why use a higher learning rate for LoRA than for full fine-tuning? → Only a tiny number of freshly initialised parameters are trained and their effect is scaled, so they need larger steps (around 1e-4) to learn in a reasonable time. Full fine-tuning uses ~1e-5 to avoid wrecking the pre-trained weights.
 
 ## Follow-ups: Data for Fine-Tuning
+> Data decides the result: real, labelled, balanced examples, with the loss computed only on the assistant's replies.
 ? How would you build a fine-tuning dataset for ticket classification? → Sample real tickets across categories, languages and lengths. Label them with trained annotators and clear guidelines (or an LLM, then review). Measure annotator agreement, balance rare classes, dedupe, split by customer or time into train, validation and test, and format as chat examples that match the production prompt.
 ? Why compute the loss only on assistant tokens? → You want the model to learn to produce the responses, not to predict the users' messages or the fixed system prompt. Training on those wastes capacity and can teach odd behaviour.
 
 ## Follow-ups: Preference Tuning & Distillation in Practice
+> Distil by training a small model on a big model's checked outputs; DPO's beta sets how far the model may drift from where it started.
 ? How would you distil GPT-class quality into a small model for an extraction task? → Run the large model on thousands of real documents with the best prompt, validate and filter its JSON, fine-tune a small open model on those pairs with LoRA, then compare it to the large model on a held-out, human-labelled test set (plus cost and latency) before moving traffic.
 ? What does the beta parameter in DPO control? → The strength of the implicit KL constraint to the reference model. A higher beta keeps the tuned model closer to the reference, and a lower beta lets preferences change it more, with more risk of drift.
 
 ## Follow-ups: Hands-On: LoRA with TRL & Hosted Fine-Tuning APIs
+> Watch validation loss and stop when it rises; hosted fine-tuning is easier, doing it yourself gives control and open weights.
 ? Your validation loss starts rising after epoch 1. What do you do? → That is overfitting. Stop at the best checkpoint (early stopping), reduce epochs or the learning rate, add more or more diverse data, lower the LoRA rank or add dropout, and check for duplicated examples.
 ? Hosted fine-tuning vs doing it yourself? → Hosted is quicker and needs no GPU or MLOps work, but gives less control and ties you to the provider's models and pricing. Self-managed gives full control over the model, methods and data location, at the cost of infrastructure and expertise.
 
 ## Follow-ups: Evaluating, Costing & Maintaining Fine-Tuned Models
-? How do you prove a fine-tune was worth it? → Show on a held-out test set that it beats the base model with the best prompt (and matches or nears a bigger model) on task metrics, with no regressions on general and safety checks, and that the cost or latency savings at our volume exceed the training, data and maintenance costs.
+> Prove the fine-tune beats the best prompt on held-out data, watch for regressions, and budget for retraining.
+? How do you prove a fine-tune was worth it? → On a held-out test set it beats the base model with the best prompt, with no regressions on general and safety checks, and the cost or latency savings at our volume outweigh the training, data and maintenance costs.
 ? What risks come with fine-tuning? → Catastrophic forgetting, overfitting to narrow data, memorising and leaking sensitive training data, weakened safety behaviour, lock-in to one base model, and the ongoing cost of retraining and re-evaluating.
 ? When is continued pre-training justified? → When a large domain or language corpus exists and evals show the base model fundamentally lacks the domain's vocabulary or knowledge, which instruction fine-tuning and RAG cannot fix. Then you adapt the base on billions of domain tokens before instruction tuning.
 ? How do you plan for base model upgrades? → Keep the data pipeline, training configs and eval suite versioned and automated. When a new base model ships, first check whether it meets the bar with prompting alone. If not, re-run the fine-tune and compare against the current production model before switching.

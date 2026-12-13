@@ -259,6 +259,7 @@ boolean allPositive = nums.stream().allMatch(n -> n > 0);
 ### Interview Follow-ups
 
 ## Follow-ups: Streams & Lambdas
+> Lambdas implement functional interfaces, and Collectors turn a stream into lists, maps, counts and groups.
 ? What is a functional interface? Name some. → An interface with exactly one abstract method, so a lambda can implement it. `@FunctionalInterface` makes the compiler check that. Built-in ones: `Predicate<T>` (test, returns boolean), `Function<T,R>` (apply), `Consumer<T>` (accept, returns nothing), `Supplier<T>` (get, takes nothing), plus `Runnable` and `Comparator`.
 ? What is the Collectors class? → A utility class (`java.util.stream.Collectors`) of ready-made recipes for `collect()`: `toList`, `toSet`, `toMap`, `joining`, `counting`, `groupingBy`, `partitioningBy`, `averagingInt`, `summingInt`, `mapping`. They turn a stream into a collection, a map, a string or a number.
 ? How do you count items per group? → `groupingBy` with a downstream collector: `emps.stream().collect(Collectors.groupingBy(Employee::dept, Collectors.counting()))` gives `{Finance=1, HR=2, IT=3}`.
@@ -267,22 +268,27 @@ boolean allPositive = nums.stream().allMatch(n -> n > 0);
 ? findFirst vs findAny? → `findFirst` returns the first element in order. `findAny` may return any element; it is faster in parallel streams. Both return an `Optional`.
 
 ## Follow-ups: Lambdas, Functional Interfaces & Method References
+> A lambda is a short implementation of a one-method interface; the variables it captures must be effectively final.
 ? Why must captured variables be effectively final? → Lambdas capture the value, not the variable. Allowing changes would create confusing behaviour and data races when the lambda runs later or on another thread.
 ? Lambda vs anonymous class? → A lambda only implements functional interfaces, has no own `this` (uses the enclosing one), and is compiled via `invokedynamic`. An anonymous class can implement any interface or extend a class and has its own `this` and state.
 ? Can a functional interface have default methods? → Yes, any number of default and static methods. Only one abstract method is allowed.
 ? Is `Comparator` a functional interface? It has `equals` too. → Yes. `equals` is a public method of `Object`, so it does not count as an abstract method. `compare` is its only abstract one.
 
 ## Follow-ups: Stream Basics: How a Pipeline Runs
+> A stream is lazy: nothing runs until a terminal operation, and stateful steps like `sorted` must see every element first.
 ? Stateless vs stateful operations? → Stateless ones (`filter`, `map`) handle each element alone. Stateful ones (`sorted`, `distinct`) need to see other elements, so they buffer data and are costlier, especially in parallel.
 
 ## Follow-ups: Stream Operations: Every Method With an Example
+> `filter` checks every element, while `takeWhile` stops at the first one that fails.
 ? takeWhile vs filter? → `filter` checks every element. `takeWhile` keeps elements only until the first one fails, then stops the stream.
 
 ## Follow-ups: The Collectors Class
+> `groupingBy` builds a map of groups; add a downstream collector (`counting`, `mapping`) and a map factory to keep the order.
 ? How do you get the count of employees in each department? → `emps.stream().collect(Collectors.groupingBy(Employee::dept, Collectors.counting()))`, which returns a `Map<String, Long>`.
 ? How do you keep the order of groups? → Use the three-argument `groupingBy` with `LinkedHashMap::new` (first-seen order) or `TreeMap::new` (sorted keys). The default is a `HashMap` with no order.
 ? What does mapping() do inside groupingBy? → It transforms each element before it goes into the group: `mapping(Employee::name, toList())` stores names instead of whole Employee objects.
 ? What is collectingAndThen for? → Running a final function on a collector's result, such as unwrapping the `Optional` from `maxBy` or making a list unmodifiable.
 
 ## Follow-ups: Parallel Streams, Pitfalls & Performance
+> Parallel streams help only for big, CPU-heavy, side-effect-free work; `peek` is for debugging and may not run.
 ? Does `peek` always run? → No. It runs only for elements the pipeline actually processes, and some terminal operations can skip it (for example `count()` on a sized source). Use it for debugging only.

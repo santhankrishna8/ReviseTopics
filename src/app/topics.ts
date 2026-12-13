@@ -44,7 +44,7 @@ export const GROUPS: Group[] = [
     { id: 'cheat-system-design', name: 'System Design' },
     { id: 'cheat-lld', name: 'Low-Level Design' },
     { id: 'cheat-dsa', name: 'DSA' },
-    { id: 'devops', name: 'Git, Maven, CI/CD & AWS' },
+    { id: 'cheat-devops', name: 'Git, Maven, CI/CD & AWS' },
     { id: 'cheat-docker', name: 'Docker' },
     { id: 'cheat-kubernetes', name: 'Kubernetes' },
     { id: 'cheat-terraform', name: 'Terraform' },
@@ -67,4 +67,21 @@ export const MOVED: Record<string, string> = {
   'llm-apis': 'cheat-prompting', 'llm-architecture': 'cheat-llm', 'fine-tuning': 'cheat-fine-tuning', rag: 'cheat-rag', 'rag-2': 'cheat-rag',
   agents: 'cheat-agents', evals: 'cheat-evals', 'ml-basics': 'cheat-ml', python: 'cheat-python', fastapi: 'cheat-fastapi',
   security: 'cheat-spring-security', caching: 'cheat-caching', dsa: 'cheat-dsa', 'dsa-2': 'cheat-dsa', 'dsa-3': 'cheat-dsa',
+  devops: 'cheat-devops',
+};
+
+// Card numbers that changed when a legacy sheet was renamed. The old DevOps sheet lost its Docker and Kubernetes parts
+// (they have their own sheets), so #/devops/N goes to the card's new number ('25') or to the matching card elsewhere
+// ('cheat-docker/9'). Numbers not listed are unchanged.
+export const CARD_MOVED: Record<string, Record<number, string>> = {
+  devops: {
+    25: 'cheat-docker/1', 26: 'cheat-docker/2', 27: 'cheat-docker/3', 28: 'cheat-docker/6', 29: 'cheat-docker/5', 30: 'cheat-docker/7',
+    31: 'cheat-docker/12', 32: 'cheat-docker/9', 33: 'cheat-docker/14', 34: 'cheat-docker/11', 35: 'cheat-docker/15', 36: 'cheat-docker/18',
+    37: '25', 38: '26', 39: '27', 40: '28', 41: '29', 42: '30',
+    43: '31', 44: '32', 45: '33', 46: '34', 47: 'cheat-kubernetes/1', 48: 'cheat-kubernetes/3',
+    49: 'cheat-kubernetes/6', 50: 'cheat-kubernetes/26', 51: 'cheat-kubernetes/12', 52: 'cheat-kubernetes/10', 53: 'cheat-kubernetes/8', 54: 'cheat-kubernetes/6',
+    55: 'cheat-kubernetes/26', 56: 'cheat-kubernetes/14', 57: 'cheat-kubernetes/28', 58: '35', 59: '36', 60: '37',
+    61: '38', 62: '39', 63: '40', 64: '41', 65: '42', 66: '43',
+    67: '44', 68: '45', 69: '46', 70: '47',
+  },
 };

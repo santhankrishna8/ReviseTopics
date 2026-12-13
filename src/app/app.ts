@@ -1,6 +1,6 @@
 import { Component, ElementRef, afterNextRender, computed, effect, signal, untracked, viewChild } from '@angular/core';
 import { Sheet, loadSheet, store } from './notes';
-import { GROUPS, MOVED, SHEETS } from './topics';
+import { CARD_MOVED, GROUPS, MOVED, SHEETS } from './topics';
 import { PageLink, Rating, SheetView } from './sheet';
 import { ThemeToggle } from './theme-toggle';
 
@@ -22,7 +22,22 @@ function parseHash(hash: string): Route | null {
   const id = known(m[1]) ? m[1] : MOVED[m[1]];
   if (!id) return null;
   const card = !m[3] && m[2] && m[2] !== '01' && /^\d+$/.test(m[2]) ? +m[2] : undefined;
+  const moved = card && CARD_MOVED[m[1]]?.[card];      // a renamed sheet whose card numbers changed (#/devops/30)
+  if (moved) {
+    const [to, num] = moved.includes('/') ? moved.split('/') : [id, moved];
+    return { id: to, card: +num || undefined };
+  }
   return { id, card: card || undefined };
+}
+
+// Saved ratings follow a renamed sheet (conf:devops:01 becomes conf:cheat-devops:01), here and in imported files.
+const RENAMED: Record<string, string> = { devops: 'cheat-devops' };
+const renameKey = (k: string) => k.replace(/^(rev|conf):([\w-]+):/, (all, kind, id) => RENAMED[id] ? `${kind}:${RENAMED[id]}:` : all);
+for (const from of Object.keys(RENAMED)) for (const kind of ['rev', 'conf']) {
+  const k = `${kind}:${from}:01`, v = store.get(k);
+  if (v === null) continue;
+  if (store.get(renameKey(k)) === null) store.set(renameKey(k), v);
+  store.del(k);
 }
 
 function initialRoute(): Route {
@@ -286,7 +301,11 @@ export class App {
   protected onHash() {
     const r = parseHash(location.hash);
     if (!r) { history.replaceState(null, '', href(HOME.id)); this.route.set(HOME); }
-    else this.route.set(r);
+    else {
+      // legacy links (#/rag-2, #/devops/40) are rewritten in place, so the address names the card actually shown
+      if (location.hash !== href(r.id, r.card)) history.replaceState(null, '', href(r.id, r.card));
+      this.route.set(r);
+    }
     if (this.quizCard() !== r?.card) this.quizCard.set(undefined);
     const nav = this.sidebar().nativeElement;
     if (nav.matches(':popover-open')) nav.hidePopover();
@@ -388,7 +407,7 @@ export class App {
   protected async importProgress(e: Event) {
     const input = e.target as HTMLInputElement, f = input.files?.[0];
     if (!f) return;
-    try { for (const [k, v] of Object.entries(JSON.parse(await f.text()))) if (/^(rev|conf):/.test(k) && typeof v === 'string') store.set(k, v); } catch { /* not a progress file */ }
+    try { for (const [k, v] of Object.entries(JSON.parse(await f.text()))) if (/^(rev|conf):/.test(k) && typeof v === 'string') store.set(renameKey(k), v); } catch { /* not a progress file */ }
     this.progressTick.update(v => v + 1);
     input.value = '';
   }

@@ -141,7 +141,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 ! The loss is the score the model is trying to minimise.
 
 ## Neural Networks in 60 Seconds
-> A **neural network** is layers of simple units: each computes a weighted sum, then a **non-linear activation**. Stacked layers learn increasingly abstract features. **Backpropagation** uses the chain rule to compute how each weight affects the loss, and gradient descent updates them.
+> A **neural network** is layers of simple units: each takes a weighted sum, then a **non-linear activation**. Deeper layers learn more abstract features. **Backpropagation** works out how each weight affects the loss; gradient descent then adjusts them.
 - **Activations**: **ReLU** (max(0, x), default, avoids vanishing gradients), **sigmoid** (0 to 1, binary output), **tanh**, **softmax** (turns scores into a probability distribution over classes).
 - Without a non-linear activation, any number of layers collapses into one linear function.
 - **Vanishing gradients** (sigmoid/tanh saturate in deep nets) are tamed by ReLU, **residual connections** and normalisation.
@@ -186,7 +186,7 @@ e^w = odds ratio: multiply the odds of the class by e^w for each +1 in that feat
 | Adjusted R² | R² penalised for extra features | Compare models with different feature counts |
 | MAPE | Average percentage error | Breaks near zero; use WAPE |
 ? Can R² be negative? → Yes, on held-out data when the model is worse than simply predicting the mean.
-? Name the regression metrics and when to use each. → MAE (mean absolute error): average size of error, in the target's units, robust to outliers. MSE: squares errors, so it punishes big errors, in squared units. RMSE: the square root of MSE, back in the target's units, still sensitive to big errors. R²: share of variance explained (1 is perfect, 0 is as good as predicting the mean). MAPE: percentage error, which breaks near zero.
+? Name the regression metrics and when to use each. → MAE: average error in the target's units, robust to outliers. MSE: squared errors, so big misses hurt more. RMSE: root of MSE, back in target units. R²: share of variance explained (1 is perfect, 0 is no better than the mean). MAPE: percentage error; breaks near zero.
 ! Pick the error that matches how the business feels pain.
 
 ## Confusion Matrix, Precision, Recall, F1
@@ -258,6 +258,7 @@ Accuracy = (40 + 930) / 1000 = 0.97     but "always predict negative" already sc
 ### Interview Follow-ups
 
 ## Follow-ups: ML Basics & Metrics
+> Overfitting means memorising the training data; cross-validation and the right metric show how a model really does.
 ? What is overfitting and how do you prevent it? → The model memorises noise in the training data, so it scores well on training data but badly on new data. Prevent it with more data, a simpler model, regularisation (L1/L2, dropout), early stopping, cross-validation and feature selection. Underfitting is the opposite: too simple to capture the pattern.
 ? What is the F1 score? → The harmonic mean of precision and recall: 2PR / (P + R). It is high only when both are high, so it is a single number for imbalanced problems.
 ? What is k-fold cross-validation? → Split the data into k folds, train on k−1 and validate on the remaining one, rotate k times and average. It gives a more reliable estimate than one split on small datasets. Use stratified folds for imbalanced classes and time-based splits for time series.
@@ -265,12 +266,15 @@ Accuracy = (40 + 930) / 1000 = 0.97     but "always predict negative" already sc
 ? What is a confusion matrix? → A table of predicted vs actual classes. For binary classification it holds TP, FP, FN and TN, and every classification metric is computed from it.
 
 ## Follow-ups: ML Foundations
+> Parameters are learned from data; hyper-parameters are chosen before training.
 ? Parameter vs hyper-parameter? → Parameters are learned from data during training (weights, biases). Hyper-parameters are chosen before training and tuned on validation data (learning rate, regularisation strength, number of trees, k in k-NN).
 
 ## Follow-ups: Regression Metrics
+> Adjusted R² penalises extra features; MAPE blows up when actual values are near zero.
 ? Why use adjusted R²? → Plain R² never decreases when you add features, even useless ones. Adjusted R² subtracts a penalty for the number of features, so it only rises if a new feature improves the fit more than chance.
 ? Why is MAPE risky? → It divides by the actual value, so it explodes or is undefined when actuals are near or at zero. It also penalises over-forecasts and under-forecasts asymmetrically. WAPE or sMAPE are safer alternatives.
 
 ## Follow-ups: Classification Metrics
+> Macro F1 weighs every class equally, micro F1 every sample; calibration means a 70% score is right 70% of the time.
 ? Macro vs micro F1? → Macro averages per-class F1 equally, so rare classes weigh as much as common ones. Micro pools the counts across classes, so it reflects overall performance dominated by frequent classes.
 ? What is calibration and why care? → Whether predicted probabilities match observed frequencies. You care when you act on the probability itself: thresholds, risk scores, or deciding when to escalate to a human. Fix it with Platt scaling or isotonic regression.

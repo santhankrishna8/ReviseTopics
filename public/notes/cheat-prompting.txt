@@ -3,7 +3,7 @@
 ### Messages and Prompt Basics
 
 ## Messages and Roles
-> A chat model gets a list of **messages**, each with a **role**: **system** (or **developer**) sets rules and persona, **user** is the person's input, **assistant** is earlier replies, **tool** carries a function result. The API is **stateless**: resend the whole history on every call.
+> A chat model gets a list of **messages** with **roles**: **system** (rules, persona), **user** (input), **assistant** (earlier replies), **tool** (function results). The API is **stateless**: resend the whole history every call.
 ```python
 messages = [
   {"role": "system",    "content": "You are a support agent. Answer only from the policy."},
@@ -116,7 +116,7 @@ ticket = resp.choices[0].message.parsed      # a validated Ticket object
 ! Ask for a schema, not for politeness.
 
 ## Function (Tool) Calling
-> **Function calling** lets the model **request** that your code run a function. You describe tools with JSON Schema; the model returns the **name and arguments**; **your code executes it** and sends the result back; the model writes the final answer.
+> **Function calling**: you describe tools with JSON Schema, the model replies with a tool **name and arguments**, **your code runs it** and returns the result, and the model writes the final answer.
 ```text
 user question → model returns tool_calls → your code runs the function
    → append the tool result message → model answers (or calls more tools)
@@ -288,6 +288,7 @@ user question → model returns tool_calls → your code runs the function
 ### Interview Follow-ups
 
 ## Follow-ups: LLMs, Prompting & APIs
+> An LLM predicts tokens; the prompt and the context window decide what it can see and use.
 ? What is a large language model? → A neural network (a Transformer) trained on huge amounts of text to predict the next token. At scale that gives general skills: answering, coding, summarising, reasoning. Instruction tuning and RLHF then make it a helpful assistant. Examples: Claude, GPT, Gemini, Llama.
 ? What is a token? Why does it matter? → The unit a model reads and writes: a word or piece of a word (about 4 characters or 0.75 English words on average). Pricing, speed and limits are all counted in tokens, input and output separately.
 ? What is the context window? → The maximum number of tokens the model can consider at once: system prompt, conversation, documents and the answer together. Anything beyond it must be trimmed, summarised or retrieved (RAG). Long contexts cost more, and models can miss details buried in the middle.
@@ -300,29 +301,34 @@ user question → model returns tool_calls → your code runs the function
 ? What is the Transformer and attention, briefly? → The architecture behind LLMs. Self-attention lets every token weigh every other token in the context to build its meaning, in parallel rather than word by word like RNNs. Stacked attention and feed-forward layers, trained at scale, give today's models.
 ? How do you handle rate limits and errors? → Retry 429 and 5xx errors with exponential backoff and jitter (the SDKs do this), respect the retry-after header, set timeouts, queue or batch requests, cache repeated calls, and fall back to another model if needed.
 ? How do you control cost? → Choose the smallest model that passes your evals, keep prompts short, use prompt caching for long stable prefixes, cache responses, cap output tokens, use batch APIs for offline work, and monitor tokens per feature.
-? How do you evaluate an LLM feature? → Build a test set of real inputs with expected outputs or criteria. Score with exact checks where possible (valid JSON, correct label), an LLM judge with a rubric for open answers, and human review of a sample. Run it on every prompt or model change, and track quality, latency and cost in production.
+? How do you evaluate an LLM feature? → Build a test set of real inputs with expected outputs or criteria. Grade with exact checks where possible, an LLM judge with a rubric for open answers, and human review of a sample. Run it on every prompt or model change; track quality, latency and cost in production.
 
 ## Follow-ups: Message Roles: System, User & Assistant
+> The system prompt sets behaviour but isn't a security wall; writing assistant turns yourself steers style.
 ? Is the system prompt a security control? → No. It strongly steers behaviour, but prompt injection and jailbreaks can override it, so real enforcement belongs in code: permissions, validation and approval steps.
 ? Why write assistant messages yourself? → To give few-shot examples in chat form, or to seed a format, by showing the model replies you want it to imitate.
 
 ## Follow-ups: Zero-Shot & Few-Shot Prompting
+> Examples in the prompt teach the task on the fly; keep them few, varied and matching the real format.
 ? What is in-context learning? → The model's ability to pick up a task from instructions and examples inside the prompt, at inference time, without changing its weights.
 ? What can go wrong with few-shot examples? → Label imbalance and recency bias, overfitting to surface features of the examples, copying example content into answers, and higher token cost.
 ? How many examples should you use? → Usually 2 to 8 diverse, consistently formatted examples covering edge cases; measure on a test set rather than guessing.
 ? What is dynamic few-shot? → Retrieving the stored examples most similar to the current input (via embeddings) and inserting only those into the prompt.
 
 ## Follow-ups: Clear Instructions, Specificity & Constraints
+> Use XML tags to separate parts, put the question after long context, and enforce hard rules in code too.
 ? Why use delimiters like XML tags? → They mark where data starts and ends, so the model does not confuse document text with instructions, and they make templated prompts reliable and readable.
 ? Should constraints be enforced only through the prompt? → No. The prompt makes compliance likely, but code should validate schema, length and allowed values, and retry or fail safely.
 ? Where do you put the question when the context is long? → Usually after the long document, at the end of the prompt, so the instruction is close to where generation starts.
 
 ## Follow-ups: Chat Completions API & Model Families
+> A request sends messages and settings, the response returns choices and usage; reasoning models also bill hidden reasoning tokens.
 ? Walk through a Chat Completions request and response. → POST to /v1/chat/completions with model and messages (plus options such as temperature, tools, response_format). The response contains choices, each with an assistant message and a finish_reason, and a usage block with prompt and completion token counts.
 ? What are reasoning tokens? → Hidden chain-of-thought tokens that reasoning models generate before the visible answer. You pay for them as output tokens and they consume max_completion_tokens, but they are not returned.
 ? Chat Completions or Responses API? → Responses is OpenAI's recommended API for new work, with built-in tools and server-side state; Chat Completions is still supported and widely compatible across providers, so it is a sound choice for portable code.
 
 ## Follow-ups: Sampling Hyperparameters
+> Temperature reshapes the probabilities (0 is close to deterministic, not exactly); penalties discourage repetition.
 ? What does temperature do mathematically? → It divides the logits before softmax. Below 1 it sharpens the distribution toward the most likely token; above 1 it flattens it so less likely tokens are sampled more often.
 ? Is temperature 0 deterministic? → Nearly, but not guaranteed in hosted APIs because of floating-point and batching non-determinism; use seed for best-effort reproducibility and design tests to tolerate small variation.
 ? presence_penalty vs frequency_penalty? → Frequency penalty grows with each repetition of a token and reduces verbatim repetition; presence penalty is a one-time penalty once a token has appeared and pushes toward new topics.
@@ -330,20 +336,24 @@ user question → model returns tool_calls → your code runs the function
 ? How are stop sequences used in agents? → In text-based ReAct, stopping at "Observation:" lets the application run the tool and insert the real observation, instead of the model hallucinating one.
 
 ## Follow-ups: Chain-of-Thought & Zero-Shot CoT
+> Thinking step by step gives the model room to compute, but the written reasoning may not be the real reason.
 ? Why does CoT improve accuracy? → It spreads computation across more tokens, so the model can store and reuse intermediate results instead of jumping straight to an answer.
 ? Is the chain of thought a faithful explanation? → Not necessarily. Studies show the stated reasoning can differ from the factors that actually drove the answer, so verify outputs rather than trusting the explanation.
 
 ## Follow-ups: Advanced Prompting Techniques
+> Tree of Thoughts explores branches, least-to-most solves small parts first, and XML tags keep complex prompts organised.
 ? What is Tree of Thoughts? → A prompting framework where the model explores several reasoning branches, evaluates partial solutions, and searches with backtracking instead of committing to one chain. It helps on puzzle and planning tasks but uses many more tokens.
 ? Why use XML tags in prompts? → They clearly separate instructions, documents, examples and user input, reduce the chance that the model treats data as instructions, let you refer to parts by name, and make outputs easy to parse when you ask for answers inside tags.
 ? What is least-to-most prompting? → First prompt the model to decompose the problem into simpler sub-problems, then solve them sequentially, each using the previous answers. It handles problems harder than those in the examples better than plain chain-of-thought.
 
 ## Follow-ups: ReAct: Reasoning + Acting
+> ReAct alternates thought, action and observation; native function calling now does the same job more reliably.
 ? What is ReAct? → A prompting pattern where the model alternates Thought, Action and Observation steps, using tools to gather information or act, until it produces a final answer.
 ? Why use a stop sequence in ReAct? → To stop generation right after the Action, so the application runs the tool and inserts the real observation instead of the model inventing one.
 ? How does ReAct relate to function calling? → Function calling is the structured, API-level way to implement ReAct's action step; the reasoning-act-observe loop is the same.
 
 ## Follow-ups: Structured Outputs: JSON Mode & Schemas
+> Strict mode constrains decoding to your JSON schema, so every field must be required (use null for optional).
 ? How does OpenAI guarantee schema adherence? → Constrained decoding: the schema is compiled into a grammar, and at each step only tokens that keep the output valid are allowed.
 ? Why must every field be required in strict mode, and how do you make one optional? → Strict mode requires all properties to be listed as required; optional values are expressed as a union with null, so the model returns null when the value is absent.
 ? How do you use Pydantic with the OpenAI SDK? → Pass the Pydantic class as response_format to client.chat.completions.parse; the SDK builds the strict schema and returns message.parsed as a validated instance.
@@ -351,42 +361,50 @@ user question → model returns tool_calls → your code runs the function
 ? How would you get structured output from a model without native support? → Describe the schema and give examples, parse and validate with Pydantic, and retry with the validation error in the prompt; or use a constrained-decoding library for open models.
 
 ## Follow-ups: Function Calling / Tool Use
+> The model only asks for a tool call; your code runs it and must send back a result for every call.
 ? Does the model execute the function? → No. It only produces a structured request; the application decides whether and how to run it.
 ? What is strict mode for tools? → Setting strict true makes the arguments conform exactly to the parameter schema, using the same constrained decoding as Structured Outputs; the schema must follow the strict rules (all fields required, no additional properties).
 ? What happens if you don't return a result for a tool call? → The next request fails, because every tool_call_id in the assistant message must be answered by a tool message.
 ? How do you secure tool calling? → Treat arguments as untrusted, enforce authorization and validation in code, expose least-privilege tools, require human approval for destructive actions, cap loop iterations and log calls.
 
 ## Follow-ups: Parallel Tool Calls & tool_choice
+> The model can request several tools at once; `tool_choice` forces, allows or blocks tool use.
 ? When would you set parallel_tool_calls to false? → When calls depend on each other or have side effects that must happen in order, or when you need strict schema adherence, which OpenAI does not guarantee for parallel calls.
 ? What values can tool_choice take? → "auto" (model decides), "none" (no tools), "required" (must call at least one tool) or a specific function object to force that tool.
 ? How do you force structured extraction with tools? → Define a tool whose parameters are the fields you need and set tool_choice to that function; the arguments are your extracted data.
 ? What bug can tool_choice "required" cause? → An endless loop, because the model can never reply with text; switch tool_choice back to auto or none after the forced step.
 
 ## Follow-ups: Streaming with Server-Sent Events
+> SSE streams tokens as they're generated, so users see output sooner.
 ? What is SSE and how does OpenAI use it? → Server-Sent Events: a text/event-stream HTTP response carrying data lines. OpenAI sends one chat.completion.chunk JSON per event with a delta, ending with data: [DONE].
 
 ## Follow-ups: Token Counting with tiktoken
+> Count tokens with tiktoken to stay inside limits and estimate cost; chat formatting adds a few extra per message.
 ? What is a token? → The unit the model processes, a word or word piece produced by a BPE tokenizer; in English about four characters on average.
 ? Why count tokens before calling the API? → To fit the context window, set max output tokens, chunk documents for embeddings, estimate cost and stay within tokens-per-minute limits.
 ? Is a tiktoken count of the message text exactly what you are billed? → No. Chat formatting adds per-message overhead, and tools, images and schemas add more; the response's usage field is the exact count.
 ? Why do non-English texts cost more? → Tokenizer vocabularies are built mostly from English-heavy data, so other languages split into more tokens per word; o200k_base improves this.
 
 ## Follow-ups: Rate Limits, Retries, Backoff & Jitter
+> Limits cap requests and tokens per minute; on a 429, retry with exponential backoff and jitter.
 ? What are RPM and TPM? → Requests per minute and tokens per minute, the two main rate limits; you are limited by whichever is reached first.
 ? How do you handle a 429? → Distinguish rate_limit_exceeded (retry with exponential backoff and jitter, honouring Retry-After) from insufficient_quota (stop and alert), and reduce pressure with throttling and queues.
 ? Does the OpenAI SDK retry automatically? → Yes, twice by default for connection errors, 408, 409, 429 and 5xx, with exponential backoff and Retry-After support; max_retries changes this.
 ? How would you process 100,000 documents through an LLM? → Use the Batch API if latency doesn't matter; otherwise a queue with bounded concurrency, a token-bucket limiter sized to TPM, retries with backoff and jitter, checkpointing of progress, and cheaper models where possible.
 
 ## Follow-ups: Hallucinations, Prompt Injection & Jailbreaks
+> Models make things up when unsure, and injected text can hijack them; ground answers and limit tool permissions.
 ? Why do LLMs hallucinate? → They are trained to produce plausible text, not verified truth; they have knowledge gaps and cutoffs, and training and evaluation often reward guessing over abstaining.
 ? How do you reduce hallucinations in a production assistant? → Ground answers with retrieval and instruct context-only answers, allow "I don't know", require and verify citations, use tools for facts and calculations, lower temperature, add a verification step and measure faithfulness.
 
 ## Follow-ups: Context Engineering, Prompt Caching & Prompt Optimization
+> Choose what goes into the context, cache stable prefixes, and version and test prompts like code.
 ? What is DSPy? → A framework that defines LLM pipelines as modules with input and output signatures and uses optimisers to automatically find instructions and few-shot examples that maximise a metric on your data, instead of hand-tuning prompts.
 ? How do you manage prompts in production? → Version them like code, log the version with each request, run them through an eval suite in CI before any change ships, and roll them out gradually with monitoring, so you can roll back if online metrics drop.
 
 ## Follow-ups: Rapid-Fire & Tricky Questions
-? Explain the full tool-calling loop including errors. → Send messages with tool schemas. On tool_calls: append the assistant message, validate and authorise each call, run them (in parallel if independent), append a tool message per call ID with the result or a structured error, call the model again. Stop at a text answer or a step limit; confirm destructive actions with the user.
+> Tricky follow-ups: the full tool loop with errors, controlling cost, and when to pick CoT, ReAct or least-to-most.
+? Explain the full tool-calling loop including errors. → Send messages with tool schemas. On tool calls: append the assistant message, validate and authorise each call, run them (in parallel if independent), append one result or structured error per call ID, and call the model again. Stop at a text answer or step limit; confirm destructive actions.
 ? How do you control cost in an LLM application? → Pick the smallest model that passes evals, keep prompts and history short, cap output tokens, cache repeated results, use batch processing for offline work, count tokens with tiktoken, and monitor usage per feature.
 ? CoT, ReAct and Least-to-Most: when to use each? → CoT for multi-step reasoning from known facts; Least-to-Most for compositional problems harder than the examples, by decomposing first; ReAct when the model needs external information or actions through tools.
 ? Your JSON output sometimes fails to parse. What do you check? → finish_reason for truncation, whether JSON mode or strict Structured Outputs is enabled, refusals, schema rules (required fields, additionalProperties false), and add Pydantic validation with a retry that includes the error.
